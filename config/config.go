@@ -139,10 +139,11 @@ type ONTAP struct {
 }
 
 type OAuth struct {
-	Issuer   string      `yaml:"issuer"`
-	Audience string      `yaml:"audience"`
-	Alg      StringSlice `yaml:"alg,omitempty"`
-	Scope    string      `yaml:"scope,omitempty"`
+	Issuer      string      `yaml:"issuer"`
+	Audience    string      `yaml:"audience"`
+	Alg         StringSlice `yaml:"alg,omitempty"`
+	Scope       string      `yaml:"scope,omitempty"`
+	BearerToken string      `yaml:"bearer_token,omitempty"`
 }
 
 // StringSlice accepts either a single YAML scalar (alg: RS256) or a YAML

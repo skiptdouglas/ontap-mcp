@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"reflect"
 	"runtime/debug"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -38,41 +40,49 @@ import (
 )
 
 type Options struct {
-	Host           string
-	InspectTraffic bool
-	IsTest         bool
-	Port           int
-	ReadOnly       bool
-	Stateless      bool
-	JSONResponse   bool
-	ToolMode       string
-	TestHTTPClient *http.Client // Optional HTTP client for testing
+	Host                 string
+	InspectTraffic       bool
+	InspectWriter        io.Writer // Optional writer for --inspect-traffic output (defaults to os.Stderr)
+	IsTest               bool
+	Port                 int
+	ReadOnly             bool
+	Stateless            bool
+	JSONResponse         bool
+	ToolMode             string
+	Transport            string // "http" (default when empty) or "stdio"
+	CatalogPath          string // Optional external catalog JSON file (overrides embedded catalog)
+	AllowUnauthenticated bool
+	CORSAllowedOrigins   []string
+	BearerToken          string       // Optional static bearer token (never logged)
+	TestHTTPClient       *http.Client // Optional HTTP client for testing
 }
 
 type App struct {
-	logger         *slog.Logger
-	cfg            *config.ONTAP
-	options        Options
-	locks          *lock.Map
-	catalog        catalog.APICatalog
-	catalogVersion string
-	jwksURI        string
-	algOverride    []string
-	scope          string
-	oauthEnabled   bool
-	audience       string
-	issuer         string
-	jwksMu         sync.RWMutex
-	jwksKeys       map[string]any
-	derivedAlgs    map[string]bool
-	keyAlg         map[string]string
-	jwksFetched    time.Time
-	jwksRefresh    singleflight.Group
-	httpClient     *http.Client
-	versionCache   sync.Map
-	clusterIndex   map[string]string // lowercase name → canonical config name
-	certFile       string
-	keyFile        string
+	logger             *slog.Logger
+	cfg                *config.ONTAP
+	options            Options
+	locks              *lock.Map
+	catalog            catalog.APICatalog
+	catalogVersion     string
+	jwksURI            string
+	algOverride        []string
+	scope              string
+	oauthEnabled       bool
+	bearerToken        string
+	corsAllowedOrigins []string
+	audience           string
+	issuer             string
+	jwksMu             sync.RWMutex
+	jwksKeys           map[string]any
+	derivedAlgs        map[string]bool
+	keyAlg             map[string]string
+	jwksFetched        time.Time
+	jwksRefresh        singleflight.Group
+	httpClient         *http.Client
+	versionCache       sync.Map
+	clusterIndex       map[string]string // lowercase name → canonical config name
+	certFile           string
+	keyFile            string
 }
 
 type cachedVersion struct {
@@ -115,8 +125,17 @@ func NewApp(cfg *config.ONTAP, o Options, logger *slog.Logger) (*App, error) {
 		index[key] = name
 	}
 
+	transport := strings.ToLower(strings.TrimSpace(o.Transport))
+	if transport == "" {
+		transport = "http"
+	}
+	if transport != "http" && transport != "stdio" {
+		return nil, fmt.Errorf("unsupported transport %q: must be \"http\" or \"stdio\"", o.Transport)
+	}
+	o.Transport = transport
+
 	var certFile, keyFile string
-	if cfg.TLS != nil {
+	if transport == "http" && cfg.TLS != nil {
 		certFile = strings.TrimSpace(cfg.TLS.CertFile)
 		keyFile = strings.TrimSpace(cfg.TLS.KeyFile)
 		if (certFile == "") || (keyFile == "") {
@@ -134,46 +153,59 @@ func NewApp(cfg *config.ONTAP, o Options, logger *slog.Logger) (*App, error) {
 	scope := ""
 	audience := ""
 	oauthEnabled := false
+	bearerToken := strings.TrimSpace(o.BearerToken)
 	var algOverride []string
 
-	if cfg.McpAuth != nil {
-		issuer = strings.TrimSpace(cfg.McpAuth.Issuer)
-		audience = strings.TrimSpace(cfg.McpAuth.Audience)
-		if issuer == "" || audience == "" {
-			return nil, errors.New("McpAuth.issuer and McpAuth.audience both are required to enable OAuth")
-		}
-		jwksURI, err = getJwksURI(issuer, httpClient, logger)
-		if err != nil {
-			return nil, fmt.Errorf("failed to discover jwks_uri from issuer %s, Error: %w", issuer, err)
-		}
-		algOverride = normalizeAlgs(cfg.McpAuth.Alg)
+	if transport == "http" {
+		if cfg.McpAuth != nil {
+			if bearerToken == "" {
+				bearerToken = strings.TrimSpace(cfg.McpAuth.BearerToken)
+			}
+			issuer = strings.TrimSpace(cfg.McpAuth.Issuer)
+			audience = strings.TrimSpace(cfg.McpAuth.Audience)
+			if issuer != "" || audience != "" {
+				if issuer == "" || audience == "" {
+					return nil, errors.New("McpAuth.issuer and McpAuth.audience both are required to enable OAuth")
+				}
+				jwksURI, err = getJwksURI(issuer, httpClient, logger)
+				if err != nil {
+					return nil, fmt.Errorf("failed to discover jwks_uri from issuer %s, Error: %w", issuer, err)
+				}
+				algOverride = normalizeAlgs(cfg.McpAuth.Alg)
 
-		if cfg.McpAuth.Scope != "" {
-			scope = strings.TrimSpace(cfg.McpAuth.Scope)
+				if cfg.McpAuth.Scope != "" {
+					scope = strings.TrimSpace(cfg.McpAuth.Scope)
+				}
+				oauthEnabled = true
+			} else if strings.TrimSpace(cfg.McpAuth.BearerToken) == "" {
+				return nil, errors.New("McpAuth.issuer and McpAuth.audience both are required to enable OAuth")
+			}
 		}
-		oauthEnabled = true
-	} else {
-		logger.Error("OAuth bearer auth disabled as McpAuth is not configured. Falling back to non-oauth workflow")
+		if !oauthEnabled && bearerToken == "" {
+			logger.Warn("HTTP authentication disabled; neither McpAuth OAuth nor static bearer token is configured")
+		}
 	}
 
 	app := &App{
-		cfg:          cfg,
-		logger:       logger,
-		options:      o,
-		locks:        lock.New(),
-		jwksURI:      jwksURI,
-		algOverride:  algOverride,
-		scope:        scope,
-		oauthEnabled: oauthEnabled,
-		audience:     audience,
-		issuer:       issuer,
-		jwksKeys:     make(map[string]any),
-		derivedAlgs:  make(map[string]bool),
-		keyAlg:       make(map[string]string),
-		httpClient:   httpClient,
-		clusterIndex: index,
-		certFile:     certFile,
-		keyFile:      keyFile,
+		cfg:                cfg,
+		logger:             logger,
+		options:            o,
+		locks:              lock.New(),
+		jwksURI:            jwksURI,
+		algOverride:        algOverride,
+		scope:              scope,
+		oauthEnabled:       oauthEnabled,
+		bearerToken:        bearerToken,
+		corsAllowedOrigins: normalizeAllowedOrigins(o.CORSAllowedOrigins),
+		audience:           audience,
+		issuer:             issuer,
+		jwksKeys:           make(map[string]any),
+		derivedAlgs:        make(map[string]bool),
+		keyAlg:             make(map[string]string),
+		httpClient:         httpClient,
+		clusterIndex:       index,
+		certFile:           certFile,
+		keyFile:            keyFile,
 	}
 
 	// When OAuth is enabled, pre-warm the JWKS so a misconfigured issuer fails
@@ -185,23 +217,42 @@ func NewApp(cfg *config.ONTAP, o Options, logger *slog.Logger) (*App, error) {
 		}
 	}
 
-	const catalogPath = "conf/ontap_api_catalog.json"
-	if cat, ver, err := catalog.Load(catalogPath); err == nil {
+	if catalogPath := strings.TrimSpace(o.CatalogPath); catalogPath != "" {
+		cat, ver, err := catalog.Load(catalogPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load API catalog from %s: %w", catalogPath, err)
+		}
 		app.catalog = cat
 		app.catalogVersion = ver
-		logger.Info("loaded API catalog", slog.Int("endpoints", len(cat)), slog.String("ontap_version", ver), slog.String("path", catalogPath))
+		logger.Info("loaded API catalog from file", slog.Int("endpoints", len(cat)), slog.String("ontap_version", ver), slog.String("path", catalogPath))
+	} else if cat, ver, err := catalog.LoadEmbedded(); err == nil {
+		app.catalog = cat
+		app.catalogVersion = ver
+		logger.Info("loaded embedded API catalog", slog.Int("endpoints", len(cat)), slog.String("ontap_version", ver))
 	} else {
-		logger.Warn("API catalog not found — catalog tools disabled", slog.String("path", catalogPath))
+		logger.Warn("embedded API catalog failed to load — catalog tools disabled", slog.Any("error", err))
 	}
 
 	return app, nil
 }
 
-func (a *App) StartServer() {
+func (a *App) StartServer() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return a.StartServerContext(ctx)
+}
+
+func (a *App) StartServerContext(ctx context.Context) error {
 	a.logger.Info(version.String())
 	if a.options.ReadOnly {
 		a.logger.Info("MCP server is running in read-only mode; mutating operations are disabled")
 	}
+
+	srv := a.createMCPServer()
+	if a.options.Transport == "stdio" {
+		return a.runStdioServer(ctx, srv)
+	}
+
 	if a.options.Stateless {
 		a.logger.Info("MCP server is running in stateless mode; mcp-session-id header validation is disabled")
 	}
@@ -210,12 +261,28 @@ func (a *App) StartServer() {
 	}
 	if a.oauthEnabled {
 		a.logger.Info("OAuth bearer auth enabled using McpAuth")
-	} else {
-		a.logger.Error("OAuth bearer auth disabled. Falling back to non-oauth workflow")
+	}
+	if a.bearerToken != "" {
+		a.logger.Info("static bearer token authentication enabled")
+	}
+	if !a.authEnabled() {
+		a.logger.Warn("HTTP authentication disabled; running without bearer token or OAuth protection")
 	}
 
-	server := a.createMCPServer()
-	a.runHTTPServer(server)
+	return a.runHTTPServer(srv)
+}
+
+func (a *App) runStdioServer(ctx context.Context, srv *mcp.Server) error {
+	return a.runTransport(ctx, srv, &mcp.StdioTransport{})
+}
+
+func (a *App) runTransport(ctx context.Context, srv *mcp.Server, transport mcp.Transport) error {
+	a.logger.Info("starting MCP server over stdio")
+	if err := srv.Run(ctx, transport); err != nil && !errors.Is(err, context.Canceled) {
+		return fmt.Errorf("mcp stdio server error: %w", err)
+	}
+	a.logger.Info("mcp stdio server shutdown gracefully")
+	return nil
 }
 
 func (a *App) createMCPServer() *mcp.Server {
@@ -363,8 +430,80 @@ func (a *App) createMCPServer() *mcp.Server {
 	return server
 }
 
-func (a *App) runHTTPServer(server *mcp.Server) {
-	var handler http.Handler
+func (a *App) inspectTrafficMiddleware(next http.Handler, out io.Writer) http.Handler {
+	if out == nil {
+		out = os.Stderr
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			a.logger.Error("failed to read request body", slog.Any("error", err))
+			http.Error(w, "failed to read request body", http.StatusBadRequest)
+			return
+		}
+		_ = req.Body.Close()
+		req.Body = io.NopCloser(bytes.NewBuffer(body))
+
+		if vals := redactHeaders(req.Header).Values("Authorization"); len(vals) > 0 {
+			_, _ = fmt.Fprintf(out, "Authorization: %s\n", strings.Join(vals, ", "))
+		}
+		_, _ = fmt.Fprintf(out, "%s %s\n", req.Method, redactBody(body))
+
+		lrw := &loggingResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
+		next.ServeHTTP(lrw, req)
+		_, _ = fmt.Fprintf(out, "Response: status=%d, body=\n%s\n", lrw.statusCode, redactBody(lrw.body.Bytes()))
+	})
+}
+
+func (a *App) newHTTPHandler(server *mcp.Server) http.Handler {
+	var handler http.Handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+		return server
+	}, &mcp.StreamableHTTPOptions{Stateless: a.options.Stateless, JSONResponse: a.options.JSONResponse})
+
+	if a.options.InspectTraffic {
+		handler = a.inspectTrafficMiddleware(handler, a.options.InspectWriter)
+	}
+
+	mux := http.NewServeMux()
+
+	// Health check endpoint
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("OK"))
+	})
+
+	var mcpHandler http.Handler
+	switch {
+	case a.oauthEnabled:
+		var scopesSupported []string
+		if a.scope != "" {
+			scopesSupported = []string{a.scope}
+		}
+		metadata := &oauthex.ProtectedResourceMetadata{
+			Resource:             a.audience,
+			ScopesSupported:      scopesSupported,
+			AuthorizationServers: []string{a.issuer},
+		}
+		mux.Handle("/.well-known/oauth-protected-resource", corsMiddleware(a.corsAllowedOrigins, auth.ProtectedResourceMetadataHandler(metadata)))
+		mcpHandler = loggingMiddleware(a.logger, a.OAuthMiddleware(handler))
+	case a.bearerToken != "":
+		mcpHandler = loggingMiddleware(a.logger, a.StaticBearerMiddleware(handler))
+	default:
+		mcpHandler = handler
+	}
+
+	mux.Handle("/", corsMiddleware(a.corsAllowedOrigins, mcpHandler))
+	return mux
+}
+
+func (a *App) runHTTPServer(server *mcp.Server) error {
+	if err := a.validateHTTPConfig(); err != nil {
+		return err
+	}
+	if !a.authEnabled() && !isLoopbackHost(a.options.Host) {
+		a.logger.Warn("running HTTP server on non-loopback address without authentication because --allow-unauthenticated was set",
+			slog.String("host", a.options.Host))
+	}
 
 	var urlPath, transportMethod string
 	address := net.JoinHostPort(a.options.Host, strconv.Itoa(a.options.Port))
@@ -383,76 +522,7 @@ func (a *App) runHTTPServer(server *mcp.Server) {
 		slog.String("host", a.options.Host),
 		slog.Int("port", a.options.Port))
 
-	// Health check endpoint
-	http.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("OK"))
-	})
-
-	handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-		return server
-	}, &mcp.StreamableHTTPOptions{Stateless: a.options.Stateless, JSONResponse: a.options.JSONResponse})
-
-	if a.options.InspectTraffic {
-		prevHandler := handler
-		loggingHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			// Example debugging; you could also capture the response.
-			body, err := io.ReadAll(req.Body)
-			if err != nil {
-				a.logger.Error("failed to read request body", slog.Any("error", err))
-				http.Error(w, "failed to read request body", http.StatusBadRequest)
-				return
-			}
-			//goland:noinspection GoUnhandledErrorResult
-			req.Body.Close() //nolint:gosec
-			req.Body = io.NopCloser(bytes.NewBuffer(body))
-			fmt.Println(req.Method, string(body))
-
-			lrw := &loggingResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
-			prevHandler.ServeHTTP(lrw, req)
-			fmt.Printf("Response: status=%d, body=\n%s\n", lrw.statusCode, lrw.body.String())
-		})
-		handler = loggingHandler
-	}
-
-	// Setup routing
-	mux := http.NewServeMux()
-
-	// Health check endpoint
-	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("OK"))
-	})
-
-	if a.oauthEnabled {
-		var scopesSupported []string
-		if a.scope != "" {
-			scopesSupported = []string{a.scope}
-		}
-		metadata := &oauthex.ProtectedResourceMetadata{
-			Resource:             a.audience,
-			ScopesSupported:      scopesSupported,
-			AuthorizationServers: []string{a.issuer},
-		}
-		mux.Handle("/.well-known/oauth-protected-resource", auth.ProtectedResourceMetadataHandler(metadata))
-
-		// MCP endpoint (OAuth authorization required, with logging)
-		mux.Handle("/", LoggingMiddleware(a.OAuthMiddleware(handler)))
-	} else {
-		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Mcp-Protocol-Version, Mcp-Session-Id")
-
-			if r.Method == http.MethodOptions {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-
-			handler.ServeHTTP(w, r)
-		})
-	}
+	mux := a.newHTTPHandler(server)
 
 	//goland:noinspection HttpUrlsUsage
 	a.logger.Info("MCP server endpoint available", slog.String("url", urlPath))
@@ -475,17 +545,18 @@ func (a *App) runHTTPServer(server *mcp.Server) {
 				slog.String("url", urlPath),
 				slog.String("cert_file", a.certFile),
 				slog.String("key_file", a.keyFile))
-			os.Exit(1)
+			return fmt.Errorf("http server failed to start: %w", err)
 		}
 	} else {
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			a.logger.Error("http server failed to start",
 				slog.Any("error", err))
-			os.Exit(1)
+			return fmt.Errorf("http server failed to start: %w", err)
 		}
 	}
 
 	a.logger.Info("mcp server shutdown gracefully")
+	return nil
 }
 
 type clusterInfo struct {

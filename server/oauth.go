@@ -39,6 +39,20 @@ func (a *App) OAuthMiddleware(next http.Handler) http.Handler {
 }
 
 func (a *App) verifyBearerToken(_ context.Context, tokenString string, _ *http.Request) (*auth.TokenInfo, error) {
+	if a.matchesStaticBearerToken(tokenString) {
+		var scopes []string
+		if a.scope != "" {
+			scopes = []string{a.scope}
+		}
+		return &auth.TokenInfo{
+			Scopes:     scopes,
+			Expiration: time.Now().Add(time.Hour),
+			Extra: map[string]any{
+				"auth_type": "static_bearer",
+			},
+		}, nil
+	}
+
 	token, err := jwt.Parse(tokenString, a.keyFunc, jwt.WithValidMethods(a.validMethods()), jwt.WithLeeway(60*time.Second))
 	if err != nil {
 		slog.Error("failed to parse token", slog.Any("err", err))
@@ -136,24 +150,44 @@ func (a *App) resourceMetadataURL(r *http.Request) string {
 	return metadataURL
 }
 
+type restoredBody struct {
+	io.Reader
+	io.Closer
+}
+
 func LoggingMiddleware(next http.Handler) http.Handler {
+	return loggingMiddleware(slog.Default(), next)
+}
+
+func loggingMiddleware(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		slog.Debug("", slog.String("method", r.Method), slog.String("urlPath", r.URL.Path), slog.String("RemoteAddr", r.RemoteAddr))
+		attrs := []slog.Attr{
+			slog.String("method", r.Method),
+			slog.String("urlPath", r.URL.Path),
+			slog.String("RemoteAddr", r.RemoteAddr),
+		}
+		if len(r.Header.Values("Authorization")) > 0 {
+			attrs = append(attrs, slog.String("authorization", redactedValue))
+		}
+		logger.LogAttrs(r.Context(), slog.LevelDebug, "incoming request", attrs...)
 
 		if r.Method == http.MethodPost && r.Body != nil {
-			bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 4096))
-			_ = r.Body.Close()
+			origBody := r.Body
+			bodyBytes, err := io.ReadAll(io.LimitReader(origBody, 4096))
 			if err != nil {
-				slog.Error("Error reading body", slog.Any("err", err))
+				logger.Error("Error reading body", slog.Any("err", err))
 			} else {
-				slog.Debug("", slog.String("body", string(bodyBytes)))
-				r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+				logger.Debug("request body", slog.String("body", redactBody(bodyBytes)))
+				r.Body = restoredBody{
+					Reader: io.MultiReader(bytes.NewReader(bodyBytes), origBody),
+					Closer: origBody,
+				}
 			}
 		}
 
 		next.ServeHTTP(w, r)
-		slog.Debug("request finished", slog.Any("duration", time.Since(start)))
+		logger.Debug("request finished", slog.Any("duration", time.Since(start)))
 	})
 }
 

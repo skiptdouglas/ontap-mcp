@@ -687,3 +687,18 @@ Pollers:
 	assert.Equal(t, cfg.Skipped["nofile"], SkipReasonNoAddr)
 	assert.Equal(t, len(cfg.PollersOrdered), 0)
 }
+
+func TestReadConfig_McpAuthBearerToken(t *testing.T) {
+	yamlContent := `
+McpAuth:
+  bearer_token: static-secret-token
+Pollers:
+  dc1:
+    addr: 10.0.0.1
+`
+	cfg, err := ReadConfig(writeConfig(t, yamlContent))
+	assert.Nil(t, err)
+	assert.NotNil(t, cfg.McpAuth)
+	assert.Equal(t, cfg.McpAuth.BearerToken, "static-secret-token")
+}
+
