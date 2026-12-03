@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/netapp/ontap-mcp/conf"
 	goversion "github.com/netapp/ontap-mcp/third_party/go-version"
 )
 
@@ -52,17 +53,35 @@ type File struct {
 	Endpoints    APICatalog `json:"endpoints"`
 }
 
-// Load returns the catalog endpoints and the ONTAP version the catalog was generated from.
+// Parse unmarshals catalog JSON bytes into endpoints and the ONTAP version.
+func Parse(data []byte) (APICatalog, string, error) {
+	var cf File
+	if err := json.Unmarshal(data, &cf); err != nil {
+		return nil, "", fmt.Errorf("parse catalog: %w", err)
+	}
+	return cf.Endpoints, cf.ONTAPVersion, nil
+}
+
+// Load returns the catalog endpoints and the ONTAP version from a JSON file on disk.
 func Load(path string) (APICatalog, string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, "", fmt.Errorf("read catalog %s: %w", path, err)
 	}
-	var cf File
-	if err := json.Unmarshal(data, &cf); err != nil {
-		return nil, "", fmt.Errorf("parse catalog %s: %w", path, err)
+	endpoints, version, err := Parse(data)
+	if err != nil {
+		return nil, "", fmt.Errorf("catalog %s: %w", path, err)
 	}
-	return cf.Endpoints, cf.ONTAPVersion, nil
+	return endpoints, version, nil
+}
+
+// LoadEmbedded returns the catalog endpoints and ONTAP version compiled into the binary.
+func LoadEmbedded() (APICatalog, string, error) {
+	endpoints, version, err := Parse(conf.EmbeddedCatalog)
+	if err != nil {
+		return nil, "", fmt.Errorf("embedded catalog: %w", err)
+	}
+	return endpoints, version, nil
 }
 
 func Save(cat APICatalog, ontapVersion string, path string) error {

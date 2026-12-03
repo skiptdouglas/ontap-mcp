@@ -67,3 +67,23 @@ func TestPathWordsAliases(t *testing.T) {
 	assert.Equal(t, pathWords("list all LIFs on vserver"), []string{"list", "all", "interfaces", "on", "svm"})
 	assert.Equal(t, pathWords("/storage/aggregates/{uuid}"), []string{"storage", "aggregates"})
 }
+
+func TestLoadEmbeddedFromAnyWorkingDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	cat, ver, err := LoadEmbedded()
+	assert.Nil(t, err)
+	assert.NotEqual(t, ver, "")
+	if len(cat) == 0 {
+		t.Fatal("expected embedded catalog to contain endpoints")
+	}
+	if _, ok := cat["/storage/volumes"]; !ok {
+		t.Fatal("expected embedded catalog to include /storage/volumes")
+	}
+}
+
+func TestParseInvalidJSON(t *testing.T) {
+	_, _, err := Parse([]byte("{not json"))
+	assert.NotNil(t, err)
+}
+
