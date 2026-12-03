@@ -494,9 +494,9 @@ Pollers:
 	assert.Equal(t, skippedNames(cfg), []string{"10.113.13.61", "netapp_01", "unix"})
 }
 
-// TestReadConfig_SwitchesDoNotFilter pins the current scope: only collectors
-// decide whether a poller is kept. disabled and enabled are not applied.
-func TestReadConfig_SwitchesDoNotFilter(t *testing.T) {
+// TestReadConfig_DisabledPollerFiltered verifies that disabled: true filters out
+// a poller while NABox's enabled: false key is not treated as disabled.
+func TestReadConfig_DisabledPollerFiltered(t *testing.T) {
 	yamlContent := `
 Pollers:
   disabled-poller:
@@ -511,8 +511,97 @@ Pollers:
 	cfg, err := ReadConfig(writeConfig(t, yamlContent))
 	assert.Nil(t, err)
 
-	assert.Equal(t, cfg.PollersOrdered, []string{"disabled-poller", "enabled-false"})
-	assert.Equal(t, len(cfg.Skipped), 0)
+	assert.Equal(t, cfg.PollersOrdered, []string{"enabled-false"})
+	assert.Equal(t, cfg.Skipped["disabled-poller"], SkipReasonDisabled)
+	assert.Equal(t, len(cfg.Skipped), 1)
+	_, ok := cfg.Pollers["disabled-poller"]
+	assert.False(t, ok)
+}
+
+func TestReadConfig_DisabledDefaultsAndOverride(t *testing.T) {
+	yamlContent := `
+Defaults:
+  disabled: true
+  collectors: [Rest]
+
+Pollers:
+  inherits-disabled:
+    addr: 10.0.0.1
+  re-enabled:
+    addr: 10.0.0.2
+    disabled: false
+  disabled-no-addr:
+    collectors: [Unix]
+`
+	cfg, err := ReadConfig(writeConfig(t, yamlContent))
+	assert.Nil(t, err)
+
+	assert.Equal(t, cfg.PollersOrdered, []string{"re-enabled"})
+	assert.Equal(t, cfg.Skipped["inherits-disabled"], SkipReasonDisabled)
+	assert.Equal(t, cfg.Skipped["disabled-no-addr"], SkipReasonDisabled)
+	assert.False(t, cfg.Pollers["re-enabled"].Disabled())
+}
+
+func TestReadConfig_JobTimeoutAndNoTelemetry(t *testing.T) {
+	yamlContent := `
+job_timeout: 5m
+no_telemetry: true
+
+Defaults:
+  job_timeout: 4m
+
+Pollers:
+  dc1:
+    addr: 10.0.0.1
+  dc2:
+    addr: 10.0.0.2
+    job_timeout: 10m
+`
+	cfgPath := writeConfig(t, yamlContent)
+	cfg, err := ReadConfig(cfgPath)
+	assert.Nil(t, err)
+
+	assert.Equal(t, cfg.JobTimeout, "5m")
+	assert.True(t, cfg.NoTelemetry)
+	assert.Equal(t, cfg.Pollers["dc1"].JobTimeout, "4m")
+	assert.Equal(t, cfg.Pollers["dc2"].JobTimeout, "10m")
+	assert.Equal(t, cfg.ConfigDir, filepath.Dir(cfgPath))
+	assert.Equal(t, cfg.Pollers["dc1"].ConfigDir, filepath.Dir(cfgPath))
+}
+
+func TestResolvePath(t *testing.T) {
+	cfgDir := t.TempDir()
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+
+	cfgOnly := filepath.Join(cfgDir, "cfg-creds.yaml")
+	assert.Nil(t, os.WriteFile(cfgOnly, []byte("ok"), 0o600))
+
+	bothCfg := filepath.Join(cfgDir, "shared.yaml")
+	bothWork := filepath.Join(workDir, "shared.yaml")
+	assert.Nil(t, os.WriteFile(bothCfg, []byte("cfg"), 0o600))
+	assert.Nil(t, os.WriteFile(bothWork, []byte("work"), 0o600))
+
+	workOnly := filepath.Join(workDir, "work-creds.yaml")
+	assert.Nil(t, os.WriteFile(workOnly, []byte("work"), 0o600))
+
+	// Config-relative path resolves to configDir when present.
+	assert.Equal(t, ResolvePath("cfg-creds.yaml", cfgDir), cfgOnly)
+
+	// Config-relative takes precedence over CWD when both exist.
+	assert.Equal(t, ResolvePath("shared.yaml", cfgDir), bothCfg)
+
+	// Falls back to CWD when only CWD file exists.
+	assert.Equal(t, ResolvePath("work-creds.yaml", cfgDir), "work-creds.yaml")
+
+	// Missing file returns config-relative candidate so errors show expected path.
+	assert.Equal(t, ResolvePath("missing.yaml", cfgDir), filepath.Join(cfgDir, "missing.yaml"))
+
+	// Absolute path is returned unchanged.
+	assert.Equal(t, ResolvePath(workOnly, cfgDir), workOnly)
+
+	// Empty configDir returns original path unchanged.
+	assert.Equal(t, ResolvePath("cfg-creds.yaml", ""), "cfg-creds.yaml")
 }
 
 func TestReadConfig_NoCollectorsKeepsAllPollers(t *testing.T) {

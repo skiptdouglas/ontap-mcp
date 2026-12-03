@@ -38,41 +38,54 @@ import (
 )
 
 type Options struct {
-	Host           string
-	InspectTraffic bool
-	IsTest         bool
-	Port           int
-	ReadOnly       bool
-	Stateless      bool
-	JSONResponse   bool
-	ToolMode       string
-	TestHTTPClient *http.Client // Optional HTTP client for testing
+	Host            string
+	InspectTraffic  bool
+	IsTest          bool
+	Port            int
+	ReadOnly        bool
+	Stateless       bool
+	JSONResponse    bool
+	ToolMode        string
+	JobTimeout      time.Duration
+	JobPollInterval time.Duration
+	NoTelemetry     bool
+	TestHTTPClient  *http.Client // Optional HTTP client for testing
+}
+
+type transportKey struct {
+	insecureTLS bool
+	caCertPath  string
 }
 
 type App struct {
-	logger         *slog.Logger
-	cfg            *config.ONTAP
-	options        Options
-	locks          *lock.Map
-	catalog        catalog.APICatalog
-	catalogVersion string
-	jwksURI        string
-	algOverride    []string
-	scope          string
-	oauthEnabled   bool
-	audience       string
-	issuer         string
-	jwksMu         sync.RWMutex
-	jwksKeys       map[string]any
-	derivedAlgs    map[string]bool
-	keyAlg         map[string]string
-	jwksFetched    time.Time
-	jwksRefresh    singleflight.Group
-	httpClient     *http.Client
-	versionCache   sync.Map
-	clusterIndex   map[string]string // lowercase name → canonical config name
-	certFile       string
-	keyFile        string
+	logger           *slog.Logger
+	cfg              *config.ONTAP
+	options          Options
+	locks            *lock.Map
+	catalog          catalog.APICatalog
+	catalogVersion   string
+	jwksURI          string
+	algOverride      []string
+	scope            string
+	oauthEnabled     bool
+	audience         string
+	issuer           string
+	jwksMu           sync.RWMutex
+	jwksKeys         map[string]any
+	derivedAlgs      map[string]bool
+	keyAlg           map[string]string
+	jwksFetched      time.Time
+	jwksRefresh      singleflight.Group
+	httpClient       *http.Client
+	clientsMu        sync.RWMutex
+	clients          map[string]*rest.Client
+	transports       map[transportKey]*http.Transport
+	configJobTimeout time.Duration
+	noTelemetry      bool
+	versionCache     sync.Map
+	clusterIndex     map[string]string // lowercase name → canonical config name
+	certFile         string
+	keyFile          string
 }
 
 type cachedVersion struct {
@@ -105,6 +118,19 @@ type jwkKey struct {
 }
 
 func NewApp(cfg *config.ONTAP, o Options, logger *slog.Logger) (*App, error) {
+	if o.JobTimeout < 0 {
+		return nil, fmt.Errorf("invalid job_timeout %s: duration must be positive", o.JobTimeout)
+	}
+
+	var configJobTimeout time.Duration
+	if strings.TrimSpace(cfg.JobTimeout) != "" {
+		var err error
+		configJobTimeout, err = rest.ParsePositiveDuration(cfg.JobTimeout, rest.DefaultJobTimeout, "job_timeout")
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	var err error
 	index := make(map[string]string, len(cfg.Pollers))
 	for name := range cfg.Pollers {
@@ -113,6 +139,25 @@ func NewApp(cfg *config.ONTAP, o Options, logger *slog.Logger) (*App, error) {
 			return nil, fmt.Errorf("poller names %q and %q differ only by case; rename one to avoid ambiguity", existing, name)
 		}
 		index[key] = name
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(cfg.Pollers)) {
+		poller := cfg.Pollers[name]
+		if strings.TrimSpace(poller.ClientTimeout) != "" {
+			if _, err := rest.ParsePositiveDuration(poller.ClientTimeout, rest.DefaultClientTimeout, "client_timeout"); err != nil {
+				return nil, fmt.Errorf("poller %q: %w", name, err)
+			}
+		}
+		if strings.TrimSpace(poller.JobTimeout) != "" {
+			if _, err := rest.ParsePositiveDuration(poller.JobTimeout, rest.DefaultJobTimeout, "job_timeout"); err != nil {
+				return nil, fmt.Errorf("poller %q: %w", name, err)
+			}
+		}
+		if poller.InsecureTLS() {
+			logger.Warn("poller has TLS certificate verification disabled (use_insecure_tls: true)",
+				slog.String("poller", name),
+				slog.String("addr", poller.Addr))
+		}
 	}
 
 	var certFile, keyFile string
@@ -157,23 +202,27 @@ func NewApp(cfg *config.ONTAP, o Options, logger *slog.Logger) (*App, error) {
 	}
 
 	app := &App{
-		cfg:          cfg,
-		logger:       logger,
-		options:      o,
-		locks:        lock.New(),
-		jwksURI:      jwksURI,
-		algOverride:  algOverride,
-		scope:        scope,
-		oauthEnabled: oauthEnabled,
-		audience:     audience,
-		issuer:       issuer,
-		jwksKeys:     make(map[string]any),
-		derivedAlgs:  make(map[string]bool),
-		keyAlg:       make(map[string]string),
-		httpClient:   httpClient,
-		clusterIndex: index,
-		certFile:     certFile,
-		keyFile:      keyFile,
+		cfg:              cfg,
+		logger:           logger,
+		options:          o,
+		locks:            lock.New(),
+		jwksURI:          jwksURI,
+		algOverride:      algOverride,
+		scope:            scope,
+		oauthEnabled:     oauthEnabled,
+		audience:         audience,
+		issuer:           issuer,
+		jwksKeys:         make(map[string]any),
+		derivedAlgs:      make(map[string]bool),
+		keyAlg:           make(map[string]string),
+		httpClient:       httpClient,
+		clients:          make(map[string]*rest.Client),
+		transports:       make(map[transportKey]*http.Transport),
+		configJobTimeout: configJobTimeout,
+		noTelemetry:      o.NoTelemetry || cfg.NoTelemetry,
+		clusterIndex:     index,
+		certFile:         certFile,
+		keyFile:          keyFile,
 	}
 
 	// When OAuth is enabled, pre-warm the JWKS so a misconfigured issuer fails
@@ -228,6 +277,7 @@ func (a *App) createMCPServer() *mcp.Server {
 
 	addTool(a, server, "list_registered_clusters", descriptions.ListClusters, readOnlyAnnotation, a.ListClusters)
 	addTool(a, server, "list_qos_policies", descriptions.ListQoSPolicies, readOnlyAnnotation, a.ListQoSPolicies)
+	addTool(a, server, "get_job", descriptions.GetJob, readOnlyAnnotation, a.GetJob)
 
 	// operation on Volume object
 	addTool(a, server, "create_volume", descriptions.CreateVolume, createAnnotation, a.CreateVolume)
@@ -933,16 +983,91 @@ func stripLinksValue(v any) any {
 	}
 }
 
+func (a *App) resolveJobTimeout(poller *config.Poller) (time.Duration, error) {
+	if a.options.JobTimeout > 0 {
+		return a.options.JobTimeout, nil
+	}
+	if strings.TrimSpace(poller.JobTimeout) != "" {
+		return rest.ParsePositiveDuration(poller.JobTimeout, rest.DefaultJobTimeout, "job_timeout")
+	}
+	if a.configJobTimeout > 0 {
+		return a.configJobTimeout, nil
+	}
+	return rest.DefaultJobTimeout, nil
+}
+
+func (a *App) sharedTransportLocked(poller *config.Poller) (*http.Transport, error) {
+	key := transportKey{
+		insecureTLS: poller.InsecureTLS(),
+		caCertPath:  config.ResolvePath(strings.TrimSpace(poller.CaCertPath), poller.ConfigDir),
+	}
+	if tr, ok := a.transports[key]; ok {
+		return tr, nil
+	}
+	tr, err := rest.NewTransport(poller)
+	if err != nil {
+		return nil, err
+	}
+	a.transports[key] = tr
+	return tr, nil
+}
+
 func (a *App) getClient(cluster string) (*rest.Client, error) {
 	canonical, ok := a.resolveCluster(cluster)
 	if !ok {
 		return nil, fmt.Errorf("cluster %s not found", cluster)
 	}
-	poller := a.cfg.Pollers[canonical]
-	if a.options.TestHTTPClient != nil {
-		return rest.NewWithClient(poller, a.options.TestHTTPClient), nil
+
+	a.clientsMu.RLock()
+	if client, exists := a.clients[canonical]; exists {
+		a.clientsMu.RUnlock()
+		return client, nil
 	}
-	return rest.New(poller), nil
+	a.clientsMu.RUnlock()
+
+	a.clientsMu.Lock()
+	defer a.clientsMu.Unlock()
+	if client, exists := a.clients[canonical]; exists {
+		return client, nil
+	}
+
+	poller := a.cfg.Pollers[canonical]
+	jobTimeout, err := a.resolveJobTimeout(poller)
+	if err != nil {
+		return nil, err
+	}
+
+	opts := []rest.Option{
+		rest.WithJobTimeout(jobTimeout),
+		rest.WithNoTelemetry(a.noTelemetry),
+	}
+	if a.options.JobPollInterval > 0 {
+		opts = append(opts, rest.WithJobPollInterval(a.options.JobPollInterval))
+	}
+
+	var client *rest.Client
+	if a.options.TestHTTPClient != nil {
+		client = rest.NewWithClient(poller, a.options.TestHTTPClient, opts...)
+	} else {
+		tr, err := a.sharedTransportLocked(poller)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, rest.WithTransport(tr))
+		client = rest.New(poller, opts...)
+	}
+
+	a.clients[canonical] = client
+	return client, nil
+}
+
+// CloseIdleConnections closes idle connections on all shared HTTP transports.
+func (a *App) CloseIdleConnections() {
+	a.clientsMu.RLock()
+	defer a.clientsMu.RUnlock()
+	for _, tr := range a.transports {
+		tr.CloseIdleConnections()
+	}
 }
 
 var (

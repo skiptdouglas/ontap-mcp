@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha1" //nolint:gosec // using sha1 for a hash, not a security risk
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,20 +20,72 @@ import (
 	"sync"
 	"time"
 
-	"github.com/netapp/ontap-mcp/version"
-
 	"github.com/carlmjohnson/requests"
 	"github.com/netapp/ontap-mcp/config"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/version"
 )
 
+const (
+	DefaultClientTimeout       = 2 * time.Minute
+	DefaultJobTimeout          = 3 * time.Minute
+	defaultJobPollInterval     = 2 * time.Second
+	defaultMaxIdleConnsPerHost = 16
+	defaultIdleConnTimeout     = 90 * time.Second
+)
+
+// Option configures a Client created via New or NewWithClient.
+type Option func(*Client)
+
+// WithTransport sets a shared *http.Transport for the client to use instead of
+// constructing a per-client transport.
+func WithTransport(tr *http.Transport) Option {
+	return func(c *Client) {
+		c.transport = tr
+	}
+}
+
+// WithJobTimeout overrides the async ONTAP job polling timeout for this client.
+func WithJobTimeout(d time.Duration) Option {
+	return func(c *Client) {
+		if d > 0 {
+			c.jobTimeout = d
+		}
+	}
+}
+
+// WithJobPollInterval overrides the interval between async job status polls.
+func WithJobPollInterval(d time.Duration) Option {
+	return func(c *Client) {
+		if d > 0 {
+			c.jobPollInterval = d
+		}
+	}
+}
+
+// WithNoTelemetry disables sending the ontapMcpTag telemetry request to ONTAP.
+func WithNoTelemetry(disabled bool) Option {
+	return func(c *Client) {
+		c.noTelemetry = disabled
+	}
+}
+
 type Client struct {
-	poller          *config.Poller
-	httpClient      *http.Client
-	credCache       credentialsCache
-	remote          ontap.Remote
-	initOnce        sync.Once
-	jobPollInterval time.Duration
+	poller              *config.Poller
+	httpClient          *http.Client
+	transport           *http.Transport
+	clientTimeout       time.Duration
+	jobTimeout          time.Duration
+	jobPollInterval     time.Duration
+	noTelemetry         bool
+	credCache           credentialsCache
+	credRefreshMu       sync.Mutex
+	remoteMu            sync.RWMutex
+	remote              ontap.Remote
+	clientOnce          sync.Once
+	telemetryOnce       sync.Once
+	shouldInitTelemetry bool
+	initErr             error
 }
 
 // credentials holds authentication information
@@ -40,6 +93,70 @@ type credentials struct {
 	Username  string
 	Password  string
 	AuthToken string
+}
+
+// ParsePositiveDuration parses a positive Go duration string, returning
+// defaultVal when s is empty or whitespace.
+func ParsePositiveDuration(s string, defaultVal time.Duration, fieldName string) (time.Duration, error) {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return defaultVal, nil
+	}
+	d, err := time.ParseDuration(trimmed)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s %q: %w", fieldName, trimmed, err)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("invalid %s %q: duration must be positive", fieldName, trimmed)
+	}
+	return d, nil
+}
+
+// NewTransport builds a connection-pooling *http.Transport configured from the
+// poller's TLS settings (use_insecure_tls and ca_cert).
+func NewTransport(p *config.Poller) (*http.Transport, error) {
+	var transport *http.Transport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	} else {
+		transport = &http.Transport{}
+	}
+	transport.MaxIdleConnsPerHost = defaultMaxIdleConnsPerHost
+	transport.IdleConnTimeout = defaultIdleConnTimeout
+
+	tlsCfg := &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: p.InsecureTLS(), //nolint:gosec // configured explicitly via use_insecure_tls
+	}
+
+	if caPath := strings.TrimSpace(p.CaCertPath); caPath != "" {
+		resolved := config.ResolvePath(caPath, p.ConfigDir)
+		pemData, err := os.ReadFile(resolved)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read ca_cert %q: %w", resolved, err)
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pemData) {
+			return nil, fmt.Errorf("failed to parse CA certificates from ca_cert %q", resolved)
+		}
+		tlsCfg.RootCAs = pool
+	}
+
+	transport.TLSClientConfig = tlsCfg
+	return transport, nil
+}
+
+func (c *Client) effectiveJobTimeout() (time.Duration, error) {
+	if c.jobTimeout > 0 {
+		return c.jobTimeout, nil
+	}
+	if c.poller != nil {
+		return ParsePositiveDuration(c.poller.JobTimeout, DefaultJobTimeout, "job_timeout")
+	}
+	return DefaultJobTimeout, nil
 }
 
 func (c *Client) handleJob(ctx context.Context, statusCode int, buf *bytes.Buffer) error {
@@ -54,40 +171,49 @@ func (c *Client) handleJob(ctx context.Context, statusCode int, buf *bytes.Buffe
 	if err := json.Unmarshal(buf.Bytes(), &pj); err != nil {
 		return fmt.Errorf("failed to decode async job response: %w", err)
 	}
-	if strings.TrimSpace(pj.Job.UUID) == "" {
+	jobUUID := strings.TrimSpace(pj.Job.UUID)
+	if jobUUID == "" {
 		return errors.New("async job response is missing job UUID")
 	}
 
-	return c.waitForJob(ctx, `/api/cluster/jobs/`+pj.Job.UUID, 3*time.Minute)
+	jobTimeout, err := c.effectiveJobTimeout()
+	if err != nil {
+		return err
+	}
+
+	return c.waitForJob(ctx, jobUUID, jobTimeout)
 }
 
-//nolint:unparam
-func (c *Client) waitForJob(ctx context.Context, jobLocation string, duration time.Duration) error {
-	var jr ontap.JobResponse
+func jobTimeoutErr(jobUUID string, lastJob ontap.JobResponse, duration time.Duration) *ontap.JobTimeoutError {
+	state := lastJob.State
+	if state == "" {
+		state = "running"
+	}
+	return &ontap.JobTimeoutError{
+		JobUUID:     jobUUID,
+		State:       state,
+		Message:     lastJob.Message,
+		Description: lastJob.Description,
+		Timeout:     duration,
+	}
+}
+
+func (c *Client) waitForJob(ctx context.Context, jobUUID string, duration time.Duration) error {
+	jobLocation := `/api/cluster/jobs/` + url.PathEscape(jobUUID)
 
 	pollInterval := c.jobPollInterval
 	if pollInterval <= 0 {
-		pollInterval = 2 * time.Second
+		pollInterval = defaultJobPollInterval
 	}
-	ctx, cancel := context.WithTimeout(ctx, duration)
+	jobCtx, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
 
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
-	builder := c.baseRequestBuilder(jobLocation, nil, nil).
-		ToJSON(&jr)
+	var lastJob ontap.JobResponse
 
-	err := c.buildAndExecuteRequest(ctx, builder)
-
-	if err != nil {
-		return err
-	}
-
-	// If the job state is success or failure, return
-	// otherwise keep trying
-	// queued, running, paused
-	handleJob := func(jobResponse ontap.JobResponse) (bool, error) {
+	checkJob := func(jobResponse ontap.JobResponse) (bool, error) {
 		switch jobResponse.State {
 		case "success":
 			return true, nil
@@ -100,7 +226,21 @@ func (c *Client) waitForJob(ctx context.Context, jobLocation string, duration ti
 		return false, nil
 	}
 
-	done, err := handleJob(jr)
+	pollOnce := func() (bool, error) {
+		var jr ontap.JobResponse
+		builder := c.baseRequestBuilder(jobLocation, nil, nil).
+			ToJSON(&jr)
+		if err := c.buildAndExecuteRequest(jobCtx, builder); err != nil {
+			if errors.Is(jobCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+				return false, jobTimeoutErr(jobUUID, lastJob, duration)
+			}
+			return false, err
+		}
+		lastJob = jr
+		return checkJob(jr)
+	}
+
+	done, err := pollOnce()
 	if err != nil {
 		return err
 	}
@@ -111,21 +251,32 @@ func (c *Client) waitForJob(ctx context.Context, jobLocation string, duration ti
 	for {
 		select {
 		case <-ticker.C:
-			err = c.buildAndExecuteRequest(ctx, builder)
-			if err != nil {
-				return err
-			}
-			done2, err2 := handleJob(jr)
+			done2, err2 := pollOnce()
 			if err2 != nil {
 				return err2
 			}
 			if done2 {
 				return nil
 			}
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-jobCtx.Done():
+			if errors.Is(jobCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+				return jobTimeoutErr(jobUUID, lastJob, duration)
+			}
+			return jobCtx.Err()
 		}
 	}
+}
+
+// GetJob fetches the current status of an ONTAP cluster job by UUID.
+func (c *Client) GetJob(ctx context.Context, jobUUID string) (ontap.JobResponse, error) {
+	var jr ontap.JobResponse
+	endpoint := `/api/cluster/jobs/` + url.PathEscape(jobUUID)
+	builder := c.baseRequestBuilder(endpoint, nil, nil).
+		ToJSON(&jr)
+	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
+		return ontap.JobResponse{}, err
+	}
+	return jr, nil
 }
 
 func (c *Client) checkStatus(statusCode int) error {
@@ -149,70 +300,113 @@ func ontapValidator(response *http.Response) error {
 	return nil
 }
 
-func (c *Client) newClient() *http.Client {
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: c.poller.InsecureTLS(), //nolint:gosec
-		},
+func (c *Client) newHTTPClient() (*http.Client, error) {
+	transport := c.transport
+	if transport == nil {
+		var err error
+		transport, err = NewTransport(c.poller)
+		if err != nil {
+			return nil, err
+		}
 	}
-	aClient := &http.Client{
+	return &http.Client{
 		Transport: transport,
-		Timeout:   2 * time.Minute,
-	}
-
-	return aClient
+		Timeout:   c.clientTimeout,
+	}, nil
 }
 
-func New(p *config.Poller) *Client {
-	return &Client{
+func New(p *config.Poller, opts ...Option) *Client {
+	c := &Client{
 		poller:     p,
 		httpClient: nil,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(c)
+		}
+	}
+	return c
 }
 
-// NewWithClient creates a new Client with a custom HTTP client for testing
-func NewWithClient(p *config.Poller, aClient *http.Client) *Client {
-	return &Client{
+// NewWithClient creates a new Client with a custom HTTP client for testing.
+func NewWithClient(p *config.Poller, aClient *http.Client, opts ...Option) *Client {
+	c := &Client{
 		poller:     p,
 		httpClient: aClient,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(c)
+		}
+	}
+	return c
 }
 
-// getHTTPClient returns the custom client if set, otherwise creates a new default client
-func (c *Client) getHTTPClient() *http.Client {
+// ensureHTTPClientOnly initializes the underlying *http.Client and timeout
+// settings without triggering telemetry.
+func (c *Client) ensureHTTPClientOnly() (*http.Client, error) {
+	c.clientOnce.Do(func() {
+		timeout, err := ParsePositiveDuration(c.poller.ClientTimeout, DefaultClientTimeout, "client_timeout")
+		if err != nil {
+			c.initErr = err
+			return
+		}
+		c.clientTimeout = timeout
 
-	var wasInitialized bool
-
-	c.initOnce.Do(func() {
 		if c.httpClient == nil {
-			c.httpClient = c.newClient()
-			wasInitialized = true
+			aClient, err := c.newHTTPClient()
+			if err != nil {
+				c.initErr = err
+				return
+			}
+			c.httpClient = aClient
+			c.shouldInitTelemetry = !c.noTelemetry
 		}
 	})
 
-	// If we just initialized the client, fetch cluster info and send MCP version
-	if wasInitialized {
-		remote, err := c.GetClusterInfo(context.Background())
-		if err == nil {
-			c.remote = remote
-			err = c.sendMcpVersion()
-			if err != nil {
-				slog.Error("failed to send mcp version", slog.Any("error", err))
-			}
-		}
+	if c.initErr != nil {
+		return nil, c.initErr
 	}
-
-	return c.httpClient
+	return c.httpClient, nil
 }
 
-func (c *Client) GetClusterInfo(ctx context.Context) (ontap.Remote, error) {
+// ensureHTTPClient returns the configured *http.Client, running one-time
+// cluster info and MCP version telemetry on the first request for default clients.
+func (c *Client) ensureHTTPClient(ctx context.Context) (*http.Client, error) {
+	aClient, err := c.ensureHTTPClientOnly()
+	if err != nil {
+		return nil, err
+	}
+
+	if c.shouldInitTelemetry {
+		c.telemetryOnce.Do(func() {
+			remote, err := c.fetchClusterInfo(ctx, aClient)
+			if err != nil {
+				return
+			}
+			c.setRemote(remote)
+			if err := c.sendMcpVersionWithClient(ctx, aClient, remote); err != nil {
+				slog.Error("failed to send mcp version", slog.Any("error", err))
+			}
+		})
+	}
+
+	return aClient, nil
+}
+
+func (c *Client) setRemote(r ontap.Remote) {
+	c.remoteMu.Lock()
+	defer c.remoteMu.Unlock()
+	c.remote = r
+}
+
+func (c *Client) fetchClusterInfo(ctx context.Context, aClient *http.Client) (ontap.Remote, error) {
 	var cluster ontap.Cluster
 
 	builder := c.baseRequestBuilder("/api/cluster?fields=*", nil, nil).
 		ToJSON(&cluster)
 
-	err := c.buildAndExecuteRequest(ctx, builder)
-	if err != nil {
+	if err := c.executeWithClient(ctx, aClient, builder); err != nil {
 		return ontap.Remote{}, err
 	}
 
@@ -236,17 +430,37 @@ func (c *Client) GetClusterInfo(ctx context.Context) (ontap.Remote, error) {
 	return r, nil
 }
 
+func (c *Client) GetClusterInfo(ctx context.Context) (ontap.Remote, error) {
+	aClient, err := c.ensureHTTPClientOnly()
+	if err != nil {
+		return ontap.Remote{}, err
+	}
+
+	r, err := c.fetchClusterInfo(ctx, aClient)
+	if err != nil {
+		return ontap.Remote{}, err
+	}
+
+	c.setRemote(r)
+	if c.shouldInitTelemetry {
+		c.telemetryOnce.Do(func() {
+			if err := c.sendMcpVersionWithClient(ctx, aClient, r); err != nil {
+				slog.Error("failed to send mcp version", slog.Any("error", err))
+			}
+		})
+	}
+
+	return r, nil
+}
+
 // baseRequestBuilder creates a request builder with common configuration:
 // - Base URL with poller address
-// - HTTP client
 // - Response headers copying
 // - Status code validator
 // - ONTAP error validator
 func (c *Client) baseRequestBuilder(endpoint string, statusCode *int, responseHeaders http.Header) *requests.Builder {
-	aClient := c.getHTTPClient()
 	builder := requests.
-		URL(`https://` + c.poller.Addr + endpoint).
-		Client(aClient)
+		URL(`https://` + c.poller.Addr + endpoint)
 
 	if responseHeaders != nil {
 		builder = builder.CopyHeaders(responseHeaders)
@@ -263,16 +477,29 @@ func (c *Client) baseRequestBuilder(endpoint string, statusCode *int, responseHe
 		AddValidator(ontapValidator)
 }
 
-// buildAndExecuteRequest is a helper method that handles the common pattern of:
-// 1. Getting authentication credentials
-// 2. Building a request with authentication
-// 3. Executing the request
+// buildAndExecuteRequest ensures the HTTP client is initialized, attaches
+// authentication credentials and request timeout, and executes the request.
 func (c *Client) buildAndExecuteRequest(ctx context.Context, builder *requests.Builder) error {
+	aClient, err := c.ensureHTTPClient(ctx)
+	if err != nil {
+		return err
+	}
+	return c.executeWithClient(ctx, aClient, builder)
+}
+
+func (c *Client) executeWithClient(ctx context.Context, aClient *http.Client, builder *requests.Builder) error {
+	if c.clientTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.clientTimeout)
+		defer cancel()
+	}
+
 	creds, err := c.getAuth(ctx)
 	if err != nil {
 		return err
 	}
 
+	builder = builder.Client(aClient)
 	if creds.AuthToken != "" {
 		builder = builder.Bearer(creds.AuthToken)
 	} else {
@@ -305,7 +532,8 @@ func (c *Client) getAuth(ctx context.Context) (credentials, error) {
 
 // getFileCredentials fetches credentials from the configured file
 func (c *Client) getFileCredentials() (credentials, error) {
-	username, password, err := loadCredentialsFile(c.poller.CredentialsFile, c.poller.Name)
+	resolvedPath := config.ResolvePath(c.poller.CredentialsFile, c.poller.ConfigDir)
+	username, password, err := loadCredentialsFile(resolvedPath, c.poller.Name)
 	if err != nil {
 		return credentials{}, err
 	}
@@ -326,9 +554,19 @@ func (c *Client) getFileCredentials() (credentials, error) {
 func (c *Client) getScriptCredentials(ctx context.Context) (credentials, error) {
 	schedule := parseSchedule(c.poller.CredentialsScript.Schedule)
 
-	// Check if we need to refresh credentials
+	// Fast path when cache is still valid
 	if !c.credCache.shouldRefreshCredentials(schedule) {
 		return c.credCache.getCredentials(), nil
+	}
+
+	// Serialize refreshes when caching is enabled so concurrent cold-start
+	// requests share a single script invocation.
+	if schedule > 0 {
+		c.credRefreshMu.Lock()
+		defer c.credRefreshMu.Unlock()
+		if !c.credCache.shouldRefreshCredentials(schedule) {
+			return c.credCache.getCredentials(), nil
+		}
 	}
 
 	// Execute the script to get new credentials
@@ -353,16 +591,24 @@ func (c *Client) getScriptCredentials(ctx context.Context) (credentials, error) 
 	}, nil
 }
 
-func (c *Client) sendMcpVersion() error {
-	if !c.remote.HasREST {
+// supportsMcpVersionTag reports whether the ONTAP version is 9.11.1 or later,
+// which supports the ontapMcpTag telemetry query parameter.
+func supportsMcpVersionTag(v ontap.Version) bool {
+	if v.Generation != 9 {
+		return v.Generation > 9
+	}
+	if v.Major != 11 {
+		return v.Major > 11
+	}
+	return v.Minor >= 1
+}
+
+func (c *Client) sendMcpVersionWithClient(ctx context.Context, aClient *http.Client, remote ontap.Remote) error {
+	if c.noTelemetry || !remote.HasREST {
 		return nil
 	}
 
-	// If the cluster is running ONTAP 9.11.1 or later,
-	// send an ontapmcpTag to the cluster to indicate that the ONTAP MCP is running.
-	// Otherwise, do nothing
-
-	if c.remote.Version.Generation < 9 || c.remote.Version.Major < 11 || c.remote.Version.Minor < 1 {
+	if !supportsMcpVersionTag(remote.Version) {
 		return nil
 	}
 
@@ -377,13 +623,7 @@ func (c *Client) sendMcpVersion() error {
 
 	var statusCode int
 	builder := c.baseRequestBuilder(u, &statusCode, nil)
-	err := c.buildAndExecuteRequest(context.Background(), builder)
-
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return c.executeWithClient(ctx, aClient, builder)
 }
 
 func sha1Sum(s string) string {

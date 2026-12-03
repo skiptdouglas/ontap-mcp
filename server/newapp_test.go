@@ -1,11 +1,15 @@
 package server
 
 import (
+	"bytes"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/netapp/ontap-mcp/config"
+	"github.com/netapp/ontap-mcp/rest"
 )
 
 func TestNewApp_CaseCollision(t *testing.T) {
@@ -160,5 +164,170 @@ func TestNewApp_TLSValidation(t *testing.T) {
 				t.Fatalf("KeyFile = %q, want %q", app.keyFile, tt.wantKey)
 			}
 		})
+	}
+}
+
+func TestNewApp_InsecureTLSWarning(t *testing.T) {
+	insecureTrue := true
+	insecureFalse := false
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	cfg := &config.ONTAP{
+		Pollers: map[string]*config.Poller{
+			"insecure-cluster": {Name: "insecure-cluster", Addr: "10.0.0.1", UseInsecureTLS: &insecureTrue},
+			"secure-cluster":   {Name: "secure-cluster", Addr: "10.0.0.2", UseInsecureTLS: &insecureFalse},
+			"default-cluster":  {Name: "default-cluster", Addr: "10.0.0.3"},
+		},
+	}
+
+	app, err := NewApp(cfg, Options{}, logger)
+	if err != nil {
+		t.Fatalf("NewApp() error = %v", err)
+	}
+	if app == nil {
+		t.Fatal("expected non-nil App")
+	}
+
+	logged := logBuf.String()
+	if !strings.Contains(logged, "use_insecure_tls") || !strings.Contains(logged, "poller=insecure-cluster") {
+		t.Fatalf("expected startup warning for insecure-cluster, got logs: %q", logged)
+	}
+	if strings.Contains(logged, "poller=secure-cluster") || strings.Contains(logged, "poller=default-cluster") {
+		t.Fatalf("did not expect warning for secure/default clusters, got logs: %q", logged)
+	}
+}
+
+func TestNewApp_TimeoutValidation(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+
+	tests := []struct {
+		name        string
+		cfg         *config.ONTAP
+		opts        Options
+		errContains string
+	}{
+		{
+			name:        "negative CLI job_timeout",
+			cfg:         &config.ONTAP{Pollers: map[string]*config.Poller{}},
+			opts:        Options{JobTimeout: -time.Second},
+			errContains: "job_timeout",
+		},
+		{
+			name:        "invalid top-level job_timeout",
+			cfg:         &config.ONTAP{JobTimeout: "bogus", Pollers: map[string]*config.Poller{}},
+			errContains: "job_timeout",
+		},
+		{
+			name: "invalid poller client_timeout",
+			cfg: &config.ONTAP{
+				Pollers: map[string]*config.Poller{
+					"dc1": {Name: "dc1", Addr: "10.0.0.1", ClientTimeout: "0s"},
+				},
+			},
+			errContains: "client_timeout",
+		},
+		{
+			name: "invalid poller job_timeout",
+			cfg: &config.ONTAP{
+				Pollers: map[string]*config.Poller{
+					"dc1": {Name: "dc1", Addr: "10.0.0.1", JobTimeout: "-2m"},
+				},
+			},
+			errContains: "job_timeout",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewApp(tt.cfg, tt.opts, logger)
+			if err == nil || !strings.Contains(err.Error(), tt.errContains) {
+				t.Fatalf("NewApp() error = %v, want error containing %q", err, tt.errContains)
+			}
+		})
+	}
+}
+
+func TestApp_GetClientReuseAndSharedTransport(t *testing.T) {
+	insecureTrue := true
+	insecureFalse := false
+
+	cfg := &config.ONTAP{
+		Pollers: map[string]*config.Poller{
+			"DC1": {Name: "DC1", Addr: "10.0.0.1", UseInsecureTLS: &insecureTrue},
+			"DC2": {Name: "DC2", Addr: "10.0.0.2", UseInsecureTLS: &insecureTrue},
+			"DC3": {Name: "DC3", Addr: "10.0.0.3", UseInsecureTLS: &insecureFalse},
+		},
+	}
+
+	app, err := NewApp(cfg, Options{NoTelemetry: true}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewApp() error = %v", err)
+	}
+	t.Cleanup(app.CloseIdleConnections)
+
+	// Concurrent getClient calls for the same cluster (mixed casing) must return
+	// the exact same *rest.Client instance.
+	const workers = 8
+	clients := make([]*rest.Client, workers)
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Go(func() {
+			name := "DC1"
+			if i%2 == 1 {
+				name = "dc1"
+			}
+			c, cErr := app.getClient(name)
+			if cErr != nil {
+				t.Errorf("getClient(%q) error = %v", name, cErr)
+				return
+			}
+			clients[i] = c
+		})
+	}
+	wg.Wait()
+
+	for i := 1; i < workers; i++ {
+		if clients[i] != clients[0] {
+			t.Fatalf("concurrent getClient returned distinct client pointers: %p vs %p", clients[i], clients[0])
+		}
+	}
+
+	c2, err := app.getClient("DC2")
+	if err != nil {
+		t.Fatalf("getClient(DC2) error = %v", err)
+	}
+	c3, err := app.getClient("DC3")
+	if err != nil {
+		t.Fatalf("getClient(DC3) error = %v", err)
+	}
+	if c2 == clients[0] || c3 == clients[0] {
+		t.Fatal("distinct clusters must have distinct *rest.Client instances")
+	}
+
+	// DC1 and DC2 have identical TLS config so they share one transport; DC3 has a second.
+	if got := len(app.transports); got != 2 {
+		t.Fatalf("shared transport count = %d, want 2 (shared for DC1+DC2, separate for DC3)", got)
+	}
+}
+
+func TestApp_NoTelemetryConfigAndFlag(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+
+	app1, err := NewApp(&config.ONTAP{NoTelemetry: true, Pollers: map[string]*config.Poller{}}, Options{}, logger)
+	if err != nil {
+		t.Fatalf("NewApp() error = %v", err)
+	}
+	if !app1.noTelemetry {
+		t.Fatal("expected noTelemetry=true from config")
+	}
+
+	app2, err := NewApp(&config.ONTAP{Pollers: map[string]*config.Poller{}}, Options{NoTelemetry: true}, logger)
+	if err != nil {
+		t.Fatalf("NewApp() error = %v", err)
+	}
+	if !app2.noTelemetry {
+		t.Fatal("expected noTelemetry=true from Options")
 	}
 }

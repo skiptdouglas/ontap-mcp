@@ -779,3 +779,8 @@ type ClusterPeer struct {
 	SourceCluster      string `json:"source_cluster_name" jsonschema:"source cluster name"`
 	DestinationCluster string `json:"destination_cluster_name" jsonschema:"destination cluster name"`
 }
+
+type GetJobParams struct {
+	Cluster string `json:"cluster_name" jsonschema:"cluster name, from list_registered_clusters"`
+	JobUUID string `json:"job_uuid" jsonschema:"UUID of the ONTAP cluster job to inspect"`
+}

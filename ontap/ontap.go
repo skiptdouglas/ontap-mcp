@@ -1,6 +1,7 @@
 package ontap
 
 import (
+	"context"
 	"fmt"
 	"time"
 )
@@ -18,6 +19,32 @@ type ClusterError struct {
 
 func (o ClusterError) Error() string {
 	return fmt.Sprintf("message: %s code: %s", o.Err.Message, o.Err.Code)
+}
+
+// JobTimeoutError is returned when polling an async ONTAP job exceeds the
+// configured timeout while the job is still in progress.
+type JobTimeoutError struct {
+	JobUUID     string        `json:"job_uuid"`
+	State       string        `json:"state"`
+	Message     string        `json:"message,omitempty"`
+	Description string        `json:"description,omitempty"`
+	Timeout     time.Duration `json:"-"`
+}
+
+func (e *JobTimeoutError) Error() string {
+	state := e.State
+	if state == "" {
+		state = "running"
+	}
+	msg := fmt.Sprintf("timed out after %s waiting for job %s (state: %s)", e.Timeout, e.JobUUID, state)
+	if e.Message != "" {
+		msg += ": " + e.Message
+	}
+	return msg + "; use get_job with job_uuid to check status"
+}
+
+func (e *JobTimeoutError) Unwrap() error {
+	return context.DeadlineExceeded
 }
 
 type JobResponse struct {

@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/goccy/go-yaml"
 	"github.com/netapp/ontap-mcp/config"
 )
+
+const defaultCredentialsSchedule = 24 * time.Hour
 
 // credentialsCache holds cached credentials and their expiration info
 type credentialsCache struct {
@@ -87,18 +90,21 @@ func executeCredentialsScript(ctx context.Context, poller *config.Poller) (*scri
 	return &response, nil
 }
 
-// parseSchedule converts schedule string to duration
-// Special value "always" returns 0 duration
-// Default is 24h if not specified or invalid
+// parseSchedule converts schedule string to duration.
+// Special value "always" returns 0 duration.
+// Default is 24h if not specified, invalid, or non-positive.
 func parseSchedule(schedule string) time.Duration {
-	if schedule == "always" || schedule == "" {
+	schedule = strings.TrimSpace(schedule)
+	if schedule == "always" {
 		return 0
+	}
+	if schedule == "" {
+		return defaultCredentialsSchedule
 	}
 
 	duration, err := time.ParseDuration(schedule)
-	if err != nil {
-		// Default to 24h if invalid
-		return 24 * time.Hour
+	if err != nil || duration <= 0 {
+		return defaultCredentialsSchedule
 	}
 
 	return duration
