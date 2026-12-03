@@ -8,111 +8,121 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateIGroup(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroupCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateIGroup(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroupCreate) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	igroupCreate, err := newCreateIGroup(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateIGroup(ctx, igroupCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "igroup created successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("igroup created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "igroup",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		Initiators:   parameters.Initiators,
+	})
 }
 
-func (a *App) UpdateIGroup(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroup) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateIGroup(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroup) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	igroupUpdate, err := newUpdateIGroup(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateIGroup(ctx, igroupUpdate, parameters.Name, parameters.SVM)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "igroup updated successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("igroup updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "igroup",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		NewName:      parameters.NewName,
+	})
 }
 
-func (a *App) DeleteIGroup(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroup) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteIGroup(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroup) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	igroupDelete, err := newDeleteIGroup(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteIGroup(ctx, igroupDelete, parameters.AllowDeleteWhileMapped)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "igroup deleted successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("igroup deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "igroup",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+	})
 }
 
-func (a *App) ModifyIGroup(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroupModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyIGroup(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroupModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.Name == "" {
-		return nil, nil, errors.New("igroup name is required")
+		return writeError(errors.New("igroup name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		rawUpdate, err := newUpdateIGroup(tool.IGroup{
@@ -123,86 +133,111 @@ func (a *App) ModifyIGroup(ctx context.Context, _ *mcp.CallToolRequest, paramete
 			OSType:  parameters.IGroupUpdate.OSType,
 		})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateIGroup(ctx, rawUpdate, parameters.Name, parameters.SVM)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "igroup updated successfully"}}}, nil, nil
+		return writeSuccess("igroup updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "igroup",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.Name,
+			NewName:      parameters.IGroupUpdate.NewName,
+		})
 	case "delete":
 		rawDelete, err := newDeleteIGroup(tool.IGroup{SVM: parameters.SVM, Name: parameters.Name})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.DeleteIGroup(ctx, rawDelete, parameters.AllowDeleteWhileMapped)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "igroup deleted successfully"}}}, nil, nil
+		return writeSuccess("igroup deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "igroup",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.Name,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
-func (a *App) AddIGroupInitiator(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroupInitiator) (*mcp.CallToolResult, any, error) {
+func (a *App) AddIGroupInitiator(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroupInitiator) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	initiatorAdd, err := addIGroupInitiator(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.AddIGroupInitiator(ctx, parameters.IGroupName, parameters.SVM, initiatorAdd)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "initiator added to igroup successfully"},
-		},
-	}, nil, nil
+	initiators := parameters.Records
+	if parameters.InitiatorName != "" {
+		initiators = []string{parameters.InitiatorName}
+	}
+	return writeSuccess("initiator added to igroup successfully", info, WriteResult{
+		Operation:    "add",
+		ResourceType: "igroup_initiator",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		IGroupName:   parameters.IGroupName,
+		Initiators:   initiators,
+	})
 }
 
-func (a *App) RemoveIGroupInitiator(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroupInitiator) (*mcp.CallToolResult, any, error) {
+func (a *App) RemoveIGroupInitiator(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IGroupInitiator) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	initiatorRemove, err := removeIGroupInitiator(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.RemoveIGroupInitiator(ctx, parameters.IGroupName, parameters.SVM, initiatorRemove, parameters.AllowDeleteWhileMapped)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "initiator removed from igroup successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("initiator removed from igroup successfully", info, WriteResult{
+		Operation:    "remove",
+		ResourceType: "igroup_initiator",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		IGroupName:   parameters.IGroupName,
+		Initiators:   []string{parameters.InitiatorName},
+	})
 }
 
 func newCreateIGroup(in tool.IGroupCreate) (ontap.IGroup, error) {

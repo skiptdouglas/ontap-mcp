@@ -37,6 +37,7 @@ func (c *Client) UpdateCIFSService(ctx context.Context, svmName string, cifsServ
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, svmUUID)
 
 	builder := c.baseRequestBuilder(`/api/protocols/cifs/services/`+svmUUID, &statusCode, responseHeaders).
 		BodyJSON(cifsService).
@@ -61,6 +62,7 @@ func (c *Client) DeleteCIFSService(ctx context.Context, svmName, adUser, adPassw
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, svmUUID)
 
 	type deleteBody struct {
 		ADDomain *ontap.CIFSServiceADDomain `json:"ad_domain,omitempty"`

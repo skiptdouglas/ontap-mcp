@@ -100,6 +100,8 @@ func (c *Client) DeleteSnapshot(ctx context.Context, volumeName, svmName, snapsh
 		return err
 	}
 
+	recordUUID(ctx, snapshotUUID)
+
 	builder := c.baseRequestBuilder(`/api/storage/volumes/`+volumeUUID+`/snapshots/`+snapshotUUID, &statusCode, responseHeaders).
 		Delete().
 		ToBytesBuffer(&buf)
@@ -122,6 +124,8 @@ func (c *Client) RestoreSnapshot(ctx context.Context, volumeName, svmName string
 	if err != nil {
 		return err
 	}
+
+	recordUUID(ctx, volumeUUID)
 
 	builder := c.baseRequestBuilder(`/api/storage/volumes/`+volumeUUID, &statusCode, responseHeaders).
 		BodyJSON(snapshotRestore).

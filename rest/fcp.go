@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -10,18 +11,26 @@ import (
 )
 
 func (c *Client) CreateFCPService(ctx context.Context, fcpService ontap.FCPService) error {
-	var statusCode int
+	var (
+		buf        bytes.Buffer
+		statusCode int
+	)
 
 	responseHeaders := http.Header{}
 
 	builder := c.baseRequestBuilder(`/api/protocols/san/fcp/services`, &statusCode, responseHeaders).
-		BodyJSON(fcpService)
+		BodyJSON(fcpService).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) UpdateFCPService(ctx context.Context, svmName string, fcpService ontap.FCPService) error {
@@ -51,6 +60,8 @@ func (c *Client) UpdateFCPService(ctx context.Context, svmName string, fcpServic
 		return fmt.Errorf("failed to get fcp service on svm=%s because there are %d matching records",
 			svmName, fcpSr.NumRecords)
 	}
+
+	recordUUID(ctx, fcpSr.Records[0].Svm.UUID)
 
 	builder = c.baseRequestBuilder(`/api/protocols/san/fcp/services/`+fcpSr.Records[0].Svm.UUID, &statusCode, responseHeaders).
 		BodyJSON(fcpService).
@@ -91,6 +102,8 @@ func (c *Client) DeleteFCPService(ctx context.Context, svmName string) error {
 			svmName, fcpSr.NumRecords)
 	}
 
+	recordUUID(ctx, fcpSr.Records[0].Svm.UUID)
+
 	builder = c.baseRequestBuilder(`/api/protocols/san/fcp/services/`+fcpSr.Records[0].Svm.UUID, &statusCode, responseHeaders).
 		Delete()
 
@@ -102,18 +115,26 @@ func (c *Client) DeleteFCPService(ctx context.Context, svmName string) error {
 }
 
 func (c *Client) CreateFCInterface(ctx context.Context, fcInterface ontap.FCInterface) error {
-	var statusCode int
+	var (
+		buf        bytes.Buffer
+		statusCode int
+	)
 
 	responseHeaders := http.Header{}
 
 	builder := c.baseRequestBuilder(`/api/network/fc/interfaces`, &statusCode, responseHeaders).
-		BodyJSON(fcInterface)
+		BodyJSON(fcInterface).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) UpdateFCInterface(ctx context.Context, svmName string, name string, fcInterface ontap.FCInterface) error {
@@ -144,6 +165,8 @@ func (c *Client) UpdateFCInterface(ctx context.Context, svmName string, name str
 		return fmt.Errorf("failed to get unique fc interface %s in svm=%s because there are %d matching records",
 			name, svmName, fcIfSr.NumRecords)
 	}
+
+	recordUUID(ctx, fcIfSr.Records[0].UUID)
 
 	builder = c.baseRequestBuilder(`/api/network/fc/interfaces/`+fcIfSr.Records[0].UUID, &statusCode, responseHeaders).
 		BodyJSON(fcInterface).
@@ -184,6 +207,8 @@ func (c *Client) DeleteFCInterface(ctx context.Context, svmName string, name str
 		return fmt.Errorf("failed to delete fc interface %s in svm=%s because there are %d matching records",
 			name, svmName, fcIfSr.NumRecords)
 	}
+
+	recordUUID(ctx, fcIfSr.Records[0].UUID)
 
 	builder = c.baseRequestBuilder(`/api/network/fc/interfaces/`+fcIfSr.Records[0].UUID, &statusCode, responseHeaders).
 		Delete()

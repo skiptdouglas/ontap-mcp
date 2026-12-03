@@ -59,6 +59,8 @@ func (c *Client) UpdateSVM(ctx context.Context, svm ontap.SVM, svmName string) e
 			svmName, svmData.NumRecords)
 	}
 
+	recordUUID(ctx, svmData.Records[0].UUID)
+
 	builder2 := c.baseRequestBuilder(`/api/svm/svms/`+svmData.Records[0].UUID, &statusCode, responseHeaders).
 		Patch().
 		ToBytesBuffer(&buf).
@@ -98,6 +100,8 @@ func (c *Client) DeleteSVM(ctx context.Context, svmName string) error {
 		return fmt.Errorf("failed to get details of SVM %s because there are %d matching records",
 			svmName, svmData.NumRecords)
 	}
+
+	recordUUID(ctx, svmData.Records[0].UUID)
 
 	builder2 := c.baseRequestBuilder(`/api/svm/svms/`+svmData.Records[0].UUID, &statusCode, responseHeaders).
 		Delete().
@@ -172,6 +176,8 @@ func (c *Client) UpdateSVMPeer(ctx context.Context, uuid string, svmPeer ontap.S
 	)
 	responseHeaders := http.Header{}
 
+	recordUUID(ctx, uuid)
+
 	builder := c.baseRequestBuilder(`/api/svm/peers/`+url.PathEscape(uuid), &statusCode, responseHeaders).
 		Patch().
 		BodyJSON(svmPeer).
@@ -190,6 +196,8 @@ func (c *Client) DeleteSVMPeer(ctx context.Context, uuid string) error {
 		statusCode int
 	)
 	responseHeaders := http.Header{}
+
+	recordUUID(ctx, uuid)
 
 	builder := c.baseRequestBuilder(`/api/svm/peers/`+url.PathEscape(uuid), &statusCode, responseHeaders).
 		Delete().

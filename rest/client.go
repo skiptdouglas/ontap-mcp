@@ -46,6 +46,9 @@ func (c *Client) handleJob(ctx context.Context, statusCode int, buf *bytes.Buffe
 	if err := c.checkStatus(statusCode); err != nil {
 		return err
 	}
+	if buf != nil {
+		recordResponseBody(ctx, buf.Bytes())
+	}
 	if statusCode != http.StatusAccepted {
 		return nil
 	}
@@ -57,6 +60,7 @@ func (c *Client) handleJob(ctx context.Context, statusCode int, buf *bytes.Buffe
 	if strings.TrimSpace(pj.Job.UUID) == "" {
 		return errors.New("async job response is missing job UUID")
 	}
+	recordJob(ctx, pj.Job.UUID)
 
 	return c.waitForJob(ctx, `/api/cluster/jobs/`+pj.Job.UUID, 3*time.Minute)
 }

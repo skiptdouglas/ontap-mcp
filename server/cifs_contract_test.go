@@ -177,7 +177,7 @@ func TestCIFSContract(t *testing.T) {
 			name:     "modify rejects unknown operation",
 			tool:     "modify_cifs_share",
 			args:     map[string]any{"cluster_name": contractCluster, "operation": "rename", "svm_name": "vs_test4", "name": "cifsFin"},
-			wantText: `unsupported operation "rename"`,
+			wantText: `enum: rename does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 		{

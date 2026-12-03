@@ -45,6 +45,7 @@ func (c *Client) CreateClusterPeer(ctx context.Context, destinationClient *Clien
 		}
 		return err
 	}
+	recordUUID(ctx, sourceClusterPeerUUID)
 	return nil
 }
 
@@ -147,6 +148,7 @@ func (c *Client) DeleteClusterPeer(ctx context.Context, destinationClient *Clien
 	if err1 != nil || err2 != nil {
 		return errors.Join(err1, err2)
 	}
+	recordUUID(ctx, destinationUUID)
 	return nil
 }
 

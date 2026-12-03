@@ -219,7 +219,7 @@ func TestSVMContract(t *testing.T) {
 			name:     "modify rejects unknown operation",
 			tool:     "modify_svm",
 			args:     map[string]any{"cluster_name": contractCluster, "operation": "rename", "svm_name": "marketing"},
-			wantText: `unsupported operation "rename"`,
+			wantText: `enum: rename does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 		{

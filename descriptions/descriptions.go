@@ -207,10 +207,18 @@ Parameters:
                exact "svm.name":"vs1", wildcard "name":"vol*", OR "state":"online|offline",
                NOT "state":"!offline", greater/less "space.size":">1073741824"
 - path_params: values for {param} placeholders in templated paths, e.g. {"volume.uuid":"abc-123"}
-- max_records: cap result count; omit to return all
+- order_by:    sort order using ONTAP syntax, e.g. "space.used desc" or "name asc"
+- count_only:  set to true to send return_records=false and return only num_records
+- max_records: maximum records to return (default 100, max 1000). Responses are also bounded by a byte-size guard; when truncated, the response includes "truncated": true (and "next" when a next-page link is available).
 
 Example — list all items (no filters):
 {"cluster_name":"dc1","path":"/storage/volumes","fields":"name,svm.name,state,space.size,space.used"}
+
+Example — top 10 largest volumes:
+{"cluster_name":"dc1","path":"/storage/volumes","fields":"name,svm.name,space.used","order_by":"space.used desc","max_records":10}
+
+Example — count matching volumes without fetching records:
+{"cluster_name":"dc1","path":"/storage/volumes","filters":{"svm.name":"vs1"},"count_only":true}
 
 Example — collection with filter:
 {"cluster_name":"dc1","path":"/storage/volumes","fields":"name,uuid,svm.name,state","filters":{"svm.name":"vs1"}}

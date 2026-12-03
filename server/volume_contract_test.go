@@ -248,7 +248,7 @@ func TestVolumeContract(t *testing.T) {
 			name:     "modify rejects unknown operation",
 			tool:     "modify_volume",
 			args:     map[string]any{"cluster_name": contractCluster, "operation": "resize", "svm_name": "marketing", "volume_name": "docs"},
-			wantText: `unsupported operation "resize"`,
+			wantText: `enum: resize does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 		{

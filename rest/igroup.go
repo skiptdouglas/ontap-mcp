@@ -56,6 +56,8 @@ func (c *Client) UpdateIGroup(ctx context.Context, igroup ontap.IGroup, igroupNa
 		return fmt.Errorf("failed to get igroup=%s on svm=%s because there are %d matching records", igroupName, svmName, ig.NumRecords)
 	}
 
+	recordUUID(ctx, ig.Records[0].UUID)
+
 	builder = c.baseRequestBuilder(`/api/protocols/san/igroups/`+ig.Records[0].UUID, &statusCode, responseHeaders).
 		Patch().
 		BodyJSON(igroup)
@@ -93,6 +95,8 @@ func (c *Client) DeleteIGroup(ctx context.Context, igroup ontap.IGroup, allowDel
 	if ig.NumRecords != 1 {
 		return fmt.Errorf("failed to get igroup=%s on svm=%s because there are %d matching records", igroup.Name, igroup.SVM.Name, ig.NumRecords)
 	}
+
+	recordUUID(ctx, ig.Records[0].UUID)
 
 	deleteParams := url.Values{}
 	deleteParams.Set("allow_delete_while_mapped", strconv.FormatBool(allowDeleteWhileMapped))
@@ -134,6 +138,8 @@ func (c *Client) AddIGroupInitiator(ctx context.Context, igroupName, svmName str
 		return fmt.Errorf("failed to get igroup=%s on svm=%s because there are %d matching records", igroupName, svmName, ig.NumRecords)
 	}
 
+	recordUUID(ctx, ig.Records[0].UUID)
+
 	builder = c.baseRequestBuilder(`/api/protocols/san/igroups/`+ig.Records[0].UUID+`/initiators`, &statusCode, responseHeaders).
 		BodyJSON(initiator)
 
@@ -170,6 +176,8 @@ func (c *Client) RemoveIGroupInitiator(ctx context.Context, igroupName, svmName 
 	if ig.NumRecords != 1 {
 		return fmt.Errorf("failed to get igroup=%s on svm=%s because there are %d matching records", igroupName, svmName, ig.NumRecords)
 	}
+
+	recordUUID(ctx, ig.Records[0].UUID)
 
 	deleteParams := url.Values{}
 	deleteParams.Set("allow_delete_while_mapped", strconv.FormatBool(allowDeleteWhileMapped))

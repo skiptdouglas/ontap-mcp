@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"github.com/netapp/ontap-mcp/ontap"
@@ -10,18 +11,24 @@ import (
 
 func (c *Client) CreateIscsiService(ctx context.Context, iscsiService ontap.IscsiService) error {
 	var (
+		buf        bytes.Buffer
 		statusCode int
 	)
 	responseHeaders := http.Header{}
 
 	builder := c.baseRequestBuilder(`/api/protocols/san/iscsi/services`, &statusCode, responseHeaders).
-		BodyJSON(iscsiService)
+		BodyJSON(iscsiService).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) UpdateIscsiService(ctx context.Context, svmName string, iscsiService ontap.IscsiService) error {
@@ -53,6 +60,8 @@ func (c *Client) UpdateIscsiService(ctx context.Context, svmName string, iscsiSe
 		return fmt.Errorf("failed to get iscsi service on svm=%s because there are %d matching records",
 			svmName, iscsiSr.NumRecords)
 	}
+
+	recordUUID(ctx, iscsiSr.Records[0].Svm.UUID)
 
 	builder = c.baseRequestBuilder(`/api/protocols/san/iscsi/services/`+iscsiSr.Records[0].Svm.UUID, &statusCode, responseHeaders).
 		BodyJSON(iscsiService).
@@ -95,6 +104,8 @@ func (c *Client) DeleteIscsiService(ctx context.Context, svmName string) error {
 			svmName, iscsiSr.NumRecords)
 	}
 
+	recordUUID(ctx, iscsiSr.Records[0].Svm.UUID)
+
 	builder = c.baseRequestBuilder(`/api/protocols/san/iscsi/services/`+iscsiSr.Records[0].Svm.UUID, &statusCode, responseHeaders).
 		Delete()
 
@@ -107,18 +118,24 @@ func (c *Client) DeleteIscsiService(ctx context.Context, svmName string) error {
 
 func (c *Client) CreateNetworkIPInterface(ctx context.Context, nwInterface ontap.NetworkIPInterface) error {
 	var (
+		buf        bytes.Buffer
 		statusCode int
 	)
 	responseHeaders := http.Header{}
 
 	builder := c.baseRequestBuilder(`/api/network/ip/interfaces`, &statusCode, responseHeaders).
-		BodyJSON(nwInterface)
+		BodyJSON(nwInterface).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) UpdateNetworkIPInterface(ctx context.Context, scope string, interfaceName string, svmName string, nwInterface ontap.NetworkIPInterface) error {
@@ -153,6 +170,8 @@ func (c *Client) UpdateNetworkIPInterface(ctx context.Context, scope string, int
 	if interfaceData.NumRecords > 1 {
 		return fmt.Errorf("multiple network interfaces found with name %s; please specify additional filters", interfaceName)
 	}
+
+	recordUUID(ctx, interfaceData.Records[0].UUID)
 
 	builder = c.baseRequestBuilder(`/api/network/ip/interfaces/`+interfaceData.Records[0].UUID, &statusCode, responseHeaders).
 		BodyJSON(nwInterface).
@@ -197,6 +216,8 @@ func (c *Client) DeleteNetworkIPInterface(ctx context.Context, scope string, int
 	if interfaceData.NumRecords > 1 {
 		return fmt.Errorf("multiple network interfaces found with name %s; please specify additional filters", interfaceName)
 	}
+
+	recordUUID(ctx, interfaceData.Records[0].UUID)
 
 	builder = c.baseRequestBuilder(`/api/network/ip/interfaces/`+interfaceData.Records[0].UUID, &statusCode, responseHeaders).
 		Delete()

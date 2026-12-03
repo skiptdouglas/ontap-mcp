@@ -147,7 +147,7 @@ func TestQoSPolicyContract(t *testing.T) {
 			args: createArgs("alloc", map[string]any{
 				"expected_iops": "1000", "peak_iops": "3000", "absolute_min_iops": "50", "expected_iops_allocation": "free_space",
 			}),
-			wantText: `invalid expected_iops_allocation "free_space"`,
+			wantText: `enum: free_space does not equal any of: [allocated_space used_space]`,
 			wantErr:  true,
 		},
 		{
@@ -156,7 +156,7 @@ func TestQoSPolicyContract(t *testing.T) {
 			args: createArgs("alloc", map[string]any{
 				"expected_iops": "1000", "peak_iops": "3000", "absolute_min_iops": "50", "block_size": "2048",
 			}),
-			wantText: `invalid block_size "2048"`,
+			wantText: `enum: 2048 does not equal any of: [any 512 1024 4096]`,
 			wantErr:  true,
 		},
 		{
@@ -294,7 +294,7 @@ func TestQoSPolicyContract(t *testing.T) {
 			name:     "update with unknown allocation is rejected without calling ONTAP",
 			tool:     "modify_qos_policy",
 			args:     updateArgs("alloc", map[string]any{"peak_iops_allocation": "free_space"}),
-			wantText: `invalid peak_iops_allocation "free_space"`,
+			wantText: `enum: free_space does not equal any of: [allocated_space used_space]`,
 			wantErr:  true,
 		},
 		{
@@ -377,7 +377,7 @@ func TestQoSPolicyContract(t *testing.T) {
 			name:     "modify rejects unknown operation",
 			tool:     "modify_qos_policy",
 			args:     map[string]any{"cluster_name": contractCluster, "operation": "rename", "svm_name": "marketing", "name": "gold"},
-			wantText: `unsupported operation "rename"`,
+			wantText: `enum: rename does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 		{

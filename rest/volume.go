@@ -92,6 +92,8 @@ func (c *Client) UpdateVolume(ctx context.Context, volume ontap.Volume, oldVolum
 			oldVolumeName, svmName, vol.NumRecords)
 	}
 
+	recordUUID(ctx, vol.Records[0].UUID)
+
 	builder = c.baseRequestBuilder(`/api/storage/volumes/`+vol.Records[0].UUID, &statusCode, responseHeaders).
 		Patch().
 		ToBytesBuffer(&buf).
@@ -136,6 +138,8 @@ func (c *Client) DeleteVolume(ctx context.Context, volume ontap.Volume) error {
 		return fmt.Errorf("failed to delete volume=%s on svm=%s because there are %d matching records",
 			volume.Name, volume.SVM.Name, vol.NumRecords)
 	}
+
+	recordUUID(ctx, vol.Records[0].UUID)
 
 	builder = c.baseRequestBuilder(`/api/storage/volumes/`+vol.Records[0].UUID, &statusCode, responseHeaders).
 		Delete().

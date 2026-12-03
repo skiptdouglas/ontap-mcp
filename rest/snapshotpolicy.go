@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"github.com/netapp/ontap-mcp/ontap"
@@ -46,14 +47,20 @@ func (c *Client) CreateSnapshotPolicy(ctx context.Context, snapshotPolicy ontap.
 			snapshotPolicy.Name, snapshotPolicy.SVM.Name, scheduleName, oc.NumRecords)
 	}
 
+	var buf bytes.Buffer
 	builder2 := c.baseRequestBuilder(`/api/storage/snapshot-policies`, &statusCode, responseHeaders).
-		BodyJSON(snapshotPolicy)
+		BodyJSON(snapshotPolicy).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder2); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) UpdateSnapshotPolicy(ctx context.Context, snapshotPolicy ontap.SnapshotPolicy, snapshotPolicyName string, svmName string) error {
@@ -65,6 +72,7 @@ func (c *Client) UpdateSnapshotPolicy(ctx context.Context, snapshotPolicy ontap.
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, policyUUID)
 
 	builder := c.baseRequestBuilder(`/api/storage/snapshot-policies/`+policyUUID, &statusCode, responseHeaders).
 		BodyJSON(snapshotPolicy).
@@ -86,6 +94,7 @@ func (c *Client) DeleteSnapshotPolicy(ctx context.Context, snapshotPolicy ontap.
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, policyUUID)
 
 	builder := c.baseRequestBuilder(`/api/storage/snapshot-policies/`+policyUUID, &statusCode, responseHeaders).
 		Delete()
@@ -98,16 +107,24 @@ func (c *Client) DeleteSnapshotPolicy(ctx context.Context, snapshotPolicy ontap.
 }
 
 func (c *Client) CreateSchedule(ctx context.Context, schedule ontap.Schedule) error {
-	var statusCode int
+	var (
+		buf        bytes.Buffer
+		statusCode int
+	)
 
 	builder := c.baseRequestBuilder(`/api/cluster/schedules`, &statusCode, nil).
-		BodyJSON(schedule)
+		BodyJSON(schedule).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) getSnapshotPolicyUUID(ctx context.Context, policyName, svmName string) (string, error) {
@@ -169,6 +186,7 @@ func (c *Client) AddScheduleInSnapshotPolicy(ctx context.Context, policyName, sv
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, policyUUID)
 
 	builder := c.baseRequestBuilder(`/api/storage/snapshot-policies/`+policyUUID+`/schedules`, &statusCode, responseHeaders).
 		BodyJSON(schedule)
@@ -193,6 +211,7 @@ func (c *Client) UpdateScheduleInSnapshotPolicy(ctx context.Context, policyName,
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, scheduleUUID)
 
 	builder := c.baseRequestBuilder(`/api/storage/snapshot-policies/`+policyUUID+`/schedules/`+scheduleUUID, &statusCode, responseHeaders).
 		BodyJSON(schedule).
@@ -218,6 +237,7 @@ func (c *Client) RemoveScheduleInSnapshotPolicy(ctx context.Context, policyName,
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, scheduleUUID)
 
 	builder := c.baseRequestBuilder(`/api/storage/snapshot-policies/`+policyUUID+`/schedules/`+scheduleUUID, &statusCode, responseHeaders).
 		Delete()

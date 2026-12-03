@@ -248,7 +248,7 @@ func TestNFSExportPolicyContract(t *testing.T) {
 			name:     "modify rejects unknown operation",
 			tool:     "modify_nfs_export_policies",
 			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "marketing", "operation": "rename", "export_policy": "nfsEngPolicy"},
-			wantText: `unsupported operation "rename"`,
+			wantText: `enum: rename does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 		{
@@ -501,7 +501,7 @@ func TestNFSExportPolicyContract(t *testing.T) {
 			name:     "modify rules rejects unknown operation",
 			tool:     "modify_nfs_export_policies_rules",
 			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "marketing", "operation": "add", "export_policy": "nfsEngPolicy"},
-			wantText: `unsupported operation "add"`,
+			wantText: `enum: add does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 	}

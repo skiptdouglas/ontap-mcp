@@ -7,62 +7,69 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateDNS(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.DNSServiceCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateDNS(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.DNSServiceCreate) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	dns, err := newCreateDNS(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateDNS(ctx, dns)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "DNS configuration created successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("DNS configuration created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "dns",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+	})
 }
 
-func (a *App) DeleteDNS(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.DNSServiceDelete) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteDNS(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.DNSServiceDelete) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteDNS(ctx, parameters.SVM)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "DNS configuration deleted successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("DNS configuration deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "dns",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+	})
 }
 
 func newCreateDNS(in tool.DNSServiceCreate) (ontap.DNSConfig, error) {

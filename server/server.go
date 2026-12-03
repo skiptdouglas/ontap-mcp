@@ -38,15 +38,16 @@ import (
 )
 
 type Options struct {
-	Host           string
-	InspectTraffic bool
-	IsTest         bool
-	Port           int
-	ReadOnly       bool
-	Stateless      bool
-	JSONResponse   bool
-	ToolMode       string
-	TestHTTPClient *http.Client // Optional HTTP client for testing
+	Host             string
+	InspectTraffic   bool
+	IsTest           bool
+	Port             int
+	ReadOnly         bool
+	Stateless        bool
+	JSONResponse     bool
+	ToolMode         string
+	TestHTTPClient   *http.Client // Optional HTTP client for testing
+	MaxResponseBytes int          // Optional override for ontap_get response byte-size guard (default 256 KiB)
 }
 
 type App struct {
@@ -80,8 +81,13 @@ type cachedVersion struct {
 	fetched time.Time
 }
 
-const versionCacheTTL = 24 * time.Hour
-const jwksCacheTTL = 5 * time.Minute
+const (
+	versionCacheTTL                 = 24 * time.Hour
+	jwksCacheTTL                    = 5 * time.Minute
+	defaultOntapGetMaxRecords       = 100
+	maxOntapGetMaxRecords           = 1000
+	defaultOntapGetMaxResponseBytes = 256 * 1024
+)
 
 type jwksResponse struct {
 	Keys []jwkKey `json:"keys"`
@@ -533,7 +539,7 @@ func (a *App) getClusterVersion(ctx context.Context, cluster string) (string, st
 	return ver, remote.Model, nil
 }
 
-func (a *App) ListClusters(ctx context.Context, _ *mcp.CallToolRequest, _ tool.ListClusterParams) (*mcp.CallToolResult, any, error) {
+func (a *App) ListClusters(ctx context.Context, _ *mcp.CallToolRequest, _ tool.ListClusterParams) (*mcp.CallToolResult, ListClustersResponse, error) {
 	clusters := slices.Clone(a.cfg.PollersOrdered)
 	slices.Sort(clusters)
 
@@ -550,13 +556,16 @@ func (a *App) ListClusters(ctx context.Context, _ *mcp.CallToolRequest, _ tool.L
 
 	data, err := json.Marshal(infos)
 	if err != nil {
-		return errorResult(err), nil, err
+		return errorResult(err), ListClustersResponse{}, err
 	}
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{
 			&mcp.TextContent{Text: string(data)},
 		},
-	}, nil, nil
+	}, ListClustersResponse{
+		Clusters:   infos,
+		NumRecords: len(infos),
+	}, nil
 }
 
 func (a *App) ListOntapEndpoints(_ context.Context, _ *mcp.CallToolRequest, p tool.ListEndpointsParams) (*mcp.CallToolResult, any, error) {
@@ -724,6 +733,12 @@ func (a *App) OntapGet(ctx context.Context, _ *mcp.CallToolRequest, p tool.Ontap
 			return errorResult(err), nil, nil
 		}
 	}
+	if p.MaxRecords < 0 {
+		return errorResult(fmt.Errorf("max_records must be >= 1, got %d", p.MaxRecords)), nil, nil
+	}
+	if p.MaxRecords > maxOntapGetMaxRecords {
+		return errorResult(fmt.Errorf("max_records must be <= %d, got %d; use filters or pagination via the returned next link", maxOntapGetMaxRecords, p.MaxRecords)), nil, nil
+	}
 
 	// The catalog is keyed by the template path, not the resolved one.
 	templatePath := p.Path
@@ -754,8 +769,19 @@ func (a *App) OntapGet(ctx context.Context, _ *mcp.CallToolRequest, p tool.Ontap
 	if p.Fields != "" {
 		params.Set("fields", p.Fields)
 	}
-	if p.MaxRecords > 0 {
-		params.Set("max_records", strconv.Itoa(p.MaxRecords))
+	if orderBy := strings.TrimSpace(p.OrderBy); orderBy != "" {
+		params.Set("order_by", orderBy)
+	}
+
+	effectiveMaxRecords := 0
+	if p.CountOnly {
+		params.Set("return_records", "false")
+	} else {
+		effectiveMaxRecords = p.MaxRecords
+		if effectiveMaxRecords == 0 {
+			effectiveMaxRecords = defaultOntapGetMaxRecords
+		}
+		params.Set("max_records", strconv.Itoa(effectiveMaxRecords))
 	}
 	// ignore_unknown_fields was introduced in ONTAP 9.11. skip for older clusters.
 	ver, _, _ := a.getClusterVersion(ctx, p.Cluster)
@@ -764,18 +790,39 @@ func (a *App) OntapGet(ctx context.Context, _ *mcp.CallToolRequest, p tool.Ontap
 	}
 	unknown := a.unknownFields(templatePath, p.Fields, ver)
 	var fieldsHint string
-	if p.Fields == "" {
+	if p.Fields == "" && !p.CountOnly {
 		fieldsHint = a.availableFieldsHint(templatePath, ver)
 	}
 
-	raw, err := client.GenericGet(ctx, p.Path, params, p.MaxRecords)
+	maxResponseBytes := a.options.MaxResponseBytes
+	if maxResponseBytes <= 0 {
+		maxResponseBytes = defaultOntapGetMaxResponseBytes
+	}
+
+	res, err := client.GenericGetWithOptions(ctx, p.Path, params, rest.GenericGetOptions{
+		MaxRecords:       effectiveMaxRecords,
+		MaxResponseBytes: maxResponseBytes,
+	})
 	if err != nil {
 		err = a.withPathSuggestions(err, templatePath)
 		return errorResult(err), nil, err
 	}
 
 	// Hints go in separate content items so the JSON in the first one stays parseable.
-	content := []mcp.Content{&mcp.TextContent{Text: string(stripLinks(raw))}}
+	content := []mcp.Content{&mcp.TextContent{Text: string(stripLinks(res.Raw))}}
+	if res.Truncated {
+		var hint strings.Builder
+		switch res.TruncatedReason {
+		case rest.TruncatedReasonMaxResponseBytes:
+			fmt.Fprintf(&hint, "Results were truncated to stay within the %d-byte response size limit. Narrow 'fields', add 'filters', or lower 'max_records'.", maxResponseBytes)
+		default:
+			fmt.Fprintf(&hint, "Results were truncated at %d records (default %d, max %d). Add 'filters', raise 'max_records', or follow the 'next' link.", effectiveMaxRecords, defaultOntapGetMaxRecords, maxOntapGetMaxRecords)
+		}
+		if res.Next != "" {
+			fmt.Fprintf(&hint, " Next page path: %s", res.Next)
+		}
+		content = append(content, &mcp.TextContent{Text: hint.String()})
+	}
 	if len(unknown) > 0 {
 		content = append(content, &mcp.TextContent{
 			Text: "Not in the ONTAP API schema for this version, so likely ignored: " + strings.Join(unknown, ", ") + ". Call describe_ontap_endpoint for valid fields.",
@@ -799,7 +846,7 @@ func normalizePath(path string) (string, string) {
 	return path, query
 }
 
-// applyPathQuery moves query parameters written in the path into fields, max_records and filters,
+// applyPathQuery moves query parameters written in the path into fields, max_records, order_by, count_only, and filters,
 // without overriding values set explicitly.
 func applyPathQuery(p *tool.OntapGetParams, query string) error {
 	values, err := url.ParseQuery(query)
@@ -816,6 +863,16 @@ func applyPathQuery(p *tool.OntapGetParams, query string) error {
 			if n, err := strconv.Atoi(v[0]); err == nil && p.MaxRecords == 0 {
 				p.MaxRecords = n
 			}
+		case "order_by":
+			if p.OrderBy == "" {
+				p.OrderBy = v[0]
+			}
+		case "return_records":
+			if strings.EqualFold(v[0], "false") {
+				p.CountOnly = true
+			}
+		case "ignore_unknown_fields":
+			// Handled automatically by OntapGet based on cluster version.
 		default:
 			if _, ok := p.Filters[k]; !ok {
 				p.Filters[k] = v[0]
@@ -947,18 +1004,22 @@ func (a *App) getClient(cluster string) (*rest.Client, error) {
 
 var (
 	readOnlyAnnotation = mcp.ToolAnnotations{
-		ReadOnlyHint: true,
+		ReadOnlyHint:  true,
+		OpenWorldHint: new(false),
 	}
 	createAnnotation = mcp.ToolAnnotations{
 		DestructiveHint: new(false),
+		OpenWorldHint:   new(false),
 	}
 	updateAnnotation = mcp.ToolAnnotations{
 		DestructiveHint: new(true),
 		IdempotentHint:  true,
+		OpenWorldHint:   new(false),
 	}
 	deleteAnnotation = mcp.ToolAnnotations{
 		DestructiveHint: new(true),
 		IdempotentHint:  true,
+		OpenWorldHint:   new(false),
 	}
 )
 
@@ -967,10 +1028,14 @@ func addTool[In, Out any](a *App, server *mcp.Server, name string, description s
 		a.logger.Warn("skipping registration of destructive tool in read-only mode", slog.String("tool", name))
 		return
 	}
+	title := toolTitle(name)
+	ann := annotations
+	ann.Title = title
 	tt := &mcp.Tool{
 		Name:        name,
+		Title:       title,
 		Description: description,
-		Annotations: &annotations,
+		Annotations: &ann,
 	}
 
 	// Check if the tool handlers in param has any fields. If it doesn't, create a schema with an empty properties
@@ -983,6 +1048,10 @@ func addTool[In, Out any](a *App, server *mcp.Server, name string, description s
 
 	if typeFor.Kind() == reflect.Struct && typeFor.NumField() == 0 {
 		tt.InputSchema = json.RawMessage(`{"type":"object","properties":{}}`)
+	} else if s, err := schemaFor[In](); err == nil {
+		tt.InputSchema = s
+	} else {
+		a.logger.Warn("failed to build enriched input schema", slog.String("tool", name), slog.Any("error", err))
 	}
 
 	safeHandler := func(ctx context.Context, req *mcp.CallToolRequest, params In) (*mcp.CallToolResult, Out, error) {
@@ -998,7 +1067,8 @@ func addTool[In, Out any](a *App, server *mcp.Server, name string, description s
 						slog.String("tool", name),
 						slog.Any("panic", rec),
 						slog.String("stack", string(debug.Stack())))
-					res = errorResult(fmt.Errorf("internal error in tool %s", name))
+					res = nil
+					err = fmt.Errorf("internal error in tool %s", name)
 				}
 			}()
 			res, out, err = handler(ctx, req, params)

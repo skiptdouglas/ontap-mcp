@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 
@@ -9,18 +10,24 @@ import (
 
 func (c *Client) CreateDNS(ctx context.Context, dns ontap.DNSConfig) error {
 	var (
+		buf        bytes.Buffer
 		statusCode int
 	)
 	responseHeaders := http.Header{}
 
 	builder := c.baseRequestBuilder(`/api/name-services/dns`, &statusCode, responseHeaders).
-		BodyJSON(dns)
+		BodyJSON(dns).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) DeleteDNS(ctx context.Context, svmName string) error {
@@ -33,6 +40,7 @@ func (c *Client) DeleteDNS(ctx context.Context, svmName string) error {
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, svmUUID)
 
 	builder := c.baseRequestBuilder(`/api/name-services/dns/`+svmUUID, &statusCode, responseHeaders).
 		Delete()

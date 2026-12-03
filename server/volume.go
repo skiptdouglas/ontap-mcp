@@ -9,136 +9,149 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateVolume(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.VolumeCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateVolume(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.VolumeCreate) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
 	remote := a.clusterModelOrDefault(ctx, parameters.Cluster)
 
 	volumeCreate, err := newCreateVolume(parameters, remote)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateVolume(ctx, volumeCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Volume created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Volume created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "volume",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Volume:       parameters.Volume,
+		Name:         parameters.Volume,
+	})
 }
 
-func (a *App) UpdateVolume(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Volume) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateVolume(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Volume) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	volumeUpdate, err := newUpdateVolume(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateVolume(ctx, volumeUpdate, parameters.Volume, parameters.SVM)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Volume updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Volume updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "volume",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Volume:       parameters.Volume,
+		Name:         parameters.Volume,
+		NewName:      parameters.NewVolume,
+		State:        parameters.State,
+	})
 }
 
-func (a *App) DeleteVolume(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Volume) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteVolume(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Volume) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	volumeDelete, err := newDeleteVolume(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteVolume(ctx, volumeDelete)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Volume deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Volume deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "volume",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Volume:       parameters.Volume,
+		Name:         parameters.Volume,
+	})
 }
-func (a *App) ModifyVolume(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.VolumeModify) (*mcp.CallToolResult, any, error) {
+
+func (a *App) ModifyVolume(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.VolumeModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.Volume == "" {
-		return nil, nil, errors.New("volume name is required")
+		return writeError(errors.New("volume name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		volumeUpdate, err := updateVolumeValidation(parameters.VolumeUpdate)
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateVolume(ctx, volumeUpdate, parameters.Volume, parameters.SVM)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "Volume updated successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("Volume updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "volume",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Volume:       parameters.Volume,
+			Name:         parameters.Volume,
+			NewName:      parameters.VolumeUpdate.NewVolume,
+			State:        parameters.VolumeUpdate.State,
+		})
 	case "delete":
 		volumeDelete := ontap.Volume{
 			SVM:  ontap.NameAndUUID{Name: parameters.SVM},
@@ -147,16 +160,19 @@ func (a *App) ModifyVolume(ctx context.Context, _ *mcp.CallToolRequest, paramete
 
 		err = client.DeleteVolume(ctx, volumeDelete)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "Volume deleted successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("Volume deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "volume",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Volume:       parameters.Volume,
+			Name:         parameters.Volume,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 

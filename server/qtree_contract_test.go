@@ -164,7 +164,7 @@ func TestQtreeContract(t *testing.T) {
 			name:     "modify rejects unknown operation",
 			tool:     "modify_qtree",
 			args:     modifyArgs("rename", "staff", rename),
-			wantText: `unsupported operation "rename"; supported values: update, delete`,
+			wantText: `enum: rename does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 		{

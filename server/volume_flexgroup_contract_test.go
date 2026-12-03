@@ -63,7 +63,7 @@ func TestFlexGroupVolumeContract(t *testing.T) {
 		{
 			// Aggregate order is the caller's unless optimize_aggr_list is true.
 			name:     "create preserves aggregate order",
-			args:     args(map[string]any{"style": "FlexGroup", "aggregate_names": []string{secondAggr, firstAggr}}),
+			args:     args(map[string]any{"style": "flexgroup", "aggregate_names": []string{secondAggr, firstAggr}}),
 			ontap:    []exchange{cluster(cdot), post(`"aggregates":[{"name":"umeng_aff300_aggr1"},{"name":"harvest_vc_aggr"}]`), jobDone},
 			wantText: "Volume created successfully",
 		},
@@ -75,7 +75,7 @@ func TestFlexGroupVolumeContract(t *testing.T) {
 		},
 		{
 			name:     "create with advanced granular data",
-			args:     args(map[string]any{"aggregate_names": bothAggrs, "granular_data": " Advanced "}),
+			args:     args(map[string]any{"aggregate_names": bothAggrs, "granular_data": "advanced"}),
 			ontap:    []exchange{cluster(cdot), post(`"aggregates":[{"name":"harvest_vc_aggr"},{"name":"umeng_aff300_aggr1"}],"granular_data":true,"granular_data_mode":"advanced"`), jobDone},
 			wantText: "Volume created successfully",
 		},
@@ -145,22 +145,19 @@ func TestFlexGroupVolumeContract(t *testing.T) {
 		{
 			name:     "reject FlexGroup constituent style",
 			args:     args(map[string]any{"style": "flexgroup_constituent", "aggregate_names": bothAggrs}),
-			ontap:    []exchange{cluster(cdot)},
-			wantText: "style flexgroup_constituent is not supported when creating a volume",
+			wantText: `enum: flexgroup_constituent does not equal any of: [flexvol flexgroup]`,
 			wantErr:  true,
 		},
 		{
 			name:     "reject unknown style",
 			args:     args(map[string]any{"style": "flexcache", "aggregate_names": bothAggrs}),
-			ontap:    []exchange{cluster(cdot)},
-			wantText: `unsupported volume style "flexcache"; use flexvol or flexgroup`,
+			wantText: `enum: flexcache does not equal any of: [flexvol flexgroup]`,
 			wantErr:  true,
 		},
 		{
 			name:     "reject invalid granular data mode",
 			args:     args(map[string]any{"aggregate_names": bothAggrs, "granular_data": "weird"}),
-			ontap:    []exchange{cluster(cdot)},
-			wantText: `unsupported granular_data "weird"; use disabled, basic, or advanced`,
+			wantText: `enum: weird does not equal any of: [disabled basic advanced]`,
 			wantErr:  true,
 		},
 		{

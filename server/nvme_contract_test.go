@@ -219,7 +219,7 @@ func TestNVMeContract(t *testing.T) {
 			name:     "modify subsystem rejects unknown operation",
 			tool:     "modify_nvme_subsystem",
 			args:     sys2(map[string]any{"operation": "rename"}),
-			wantText: `unsupported operation "rename"`,
+			wantText: `enum: rename does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 
@@ -497,7 +497,7 @@ func TestNVMeContract(t *testing.T) {
 			name:     "modify namespace rejects unknown operation",
 			tool:     "modify_nvme_namespace",
 			args:     ns(map[string]any{"operation": "move"}),
-			wantText: `unsupported operation "move"`,
+			wantText: `enum: move does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 
@@ -610,7 +610,7 @@ func TestNVMeContract(t *testing.T) {
 		{
 			name: "create nvme service",
 			tool: "create_nvme_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nvmevs1", "enabled": "true"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nvmevs1", "enabled": true},
 			ontap: []exchange{
 				{method: http.MethodPost, path: svcPath, status: http.StatusCreated, body: `{"svm":{"name":"nvmevs1"},"enabled":"true"}`},
 			},
@@ -630,7 +630,7 @@ func TestNVMeContract(t *testing.T) {
 		{
 			name: "modify nvme service disables by SVM UUID",
 			tool: "modify_nvme_service",
-			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nvmevs1", "nvme_service_update": map[string]any{"enabled": "false"}},
+			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nvmevs1", "nvme_service_update": map[string]any{"enabled": false}},
 			ontap: []exchange{
 				lookupService("nvmevs1", "svm-uuid"),
 				{method: http.MethodPatch, path: svcPath + "/svm-uuid", body: `{"enabled":"false"}`},
@@ -654,7 +654,7 @@ func TestNVMeContract(t *testing.T) {
 		{
 			name: "modify nvme service update with empty records is treated as missing",
 			tool: "modify_nvme_service",
-			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nvmevs1", "nvme_service_update": map[string]any{"enabled": "false"}},
+			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nvmevs1", "nvme_service_update": map[string]any{"enabled": false}},
 			ontap: []exchange{
 				{method: http.MethodGet, path: svcPath + "?svm.name=nvmevs1", resp: noRecords},
 			},
@@ -682,7 +682,7 @@ func TestNVMeContract(t *testing.T) {
 		{
 			name:     "modify nvme service update refuses ambiguous match",
 			tool:     "modify_nvme_service",
-			args:     map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nvmevs1", "nvme_service_update": map[string]any{"enabled": "false"}},
+			args:     map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nvmevs1", "nvme_service_update": map[string]any{"enabled": false}},
 			ontap:    []exchange{{method: http.MethodGet, path: svcPath + "?svm.name=nvmevs1", resp: `{"num_records":2,"records":[{"svm":{"name":"nvmevs1","uuid":"a"}},{"svm":{"name":"nvmevs1","uuid":"b"}}]}`}},
 			wantText: "failed to get nvme service on svm=nvmevs1 because there are 2 matching records",
 			wantErr:  true,

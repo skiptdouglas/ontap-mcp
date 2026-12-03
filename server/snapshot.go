@@ -4,116 +4,130 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateSnapshot(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Snapshot) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateSnapshot(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Snapshot) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	snapshotCreate, err := newCreateSnapshot(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	if err := client.CreateSnapshot(ctx, snapshotCreate, parameters.Volume, parameters.SVM); err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "Snapshot created successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("Snapshot created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "snapshot",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Volume:       parameters.Volume,
+		Name:         parameters.Name,
+	})
 }
 
-func (a *App) DeleteSnapshot(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Snapshot) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteSnapshot(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Snapshot) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.Volume == "" {
-		return nil, nil, errors.New("volume name is required")
+		return writeError(errors.New("volume name is required"))
 	}
 	if parameters.Name == "" {
-		return nil, nil, errors.New("snapshot name is required")
+		return writeError(errors.New("snapshot name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	if err := client.DeleteSnapshot(ctx, parameters.Volume, parameters.SVM, parameters.Name); err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "Snapshot deleted successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("Snapshot deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "snapshot",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Volume:       parameters.Volume,
+		Name:         parameters.Name,
+	})
 }
 
-func (a *App) RestoreSnapshot(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Snapshot) (*mcp.CallToolResult, any, error) {
+func (a *App) RestoreSnapshot(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Snapshot) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	snapshotRestore, err := newRestoreSnapshot(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	if err := client.RestoreSnapshot(ctx, parameters.Volume, parameters.SVM, snapshotRestore); err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "Snapshot restored successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("Snapshot restored successfully", info, WriteResult{
+		Operation:    "restore",
+		ResourceType: "snapshot",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Volume:       parameters.Volume,
+		Name:         parameters.Name,
+	})
 }
 
-func (a *App) ModifySnapshot(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifySnapshot(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.Volume == "" {
-		return nil, nil, errors.New("volume name is required")
+		return writeError(errors.New("volume name is required"))
 	}
 	if parameters.Name == "" {
-		return nil, nil, errors.New("snapshot name is required")
+		return writeError(errors.New("snapshot name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
 	snapshot := tool.Snapshot{
@@ -123,34 +137,41 @@ func (a *App) ModifySnapshot(ctx context.Context, _ *mcp.CallToolRequest, parame
 		Name:    parameters.Name,
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "restore":
 		snapshotRestore, err := newRestoreSnapshot(snapshot)
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		if err := client.RestoreSnapshot(ctx, parameters.Volume, parameters.SVM, snapshotRestore); err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "Snapshot restored successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("Snapshot restored successfully", info, WriteResult{
+			Operation:    "restore",
+			ResourceType: "snapshot",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Volume:       parameters.Volume,
+			Name:         parameters.Name,
+		})
 	case "delete":
 		if err := client.DeleteSnapshot(ctx, parameters.Volume, parameters.SVM, parameters.Name); err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "Snapshot deleted successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("Snapshot deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "snapshot",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Volume:       parameters.Volume,
+			Name:         parameters.Name,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: restore, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: restore, delete", parameters.Operation))
 	}
 }
 

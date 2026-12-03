@@ -165,7 +165,7 @@ func TestListQoSPoliciesContract(t *testing.T) {
 		},
 		{
 			name: "adaptive only skips fixed lookup and filters svm policies",
-			args: map[string]any{"cluster_name": contractCluster, "policy_type": "Adaptive"},
+			args: map[string]any{"cluster_name": contractCluster, "policy_type": "adaptive"},
 			ontap: []exchange{
 				svmPolicies(svmFields, `{"num_records":2,"records":[`+svmFixed+`,`+svmAdaptive+`]}`),
 				adminSVM, adaptivePolicies,
@@ -193,7 +193,7 @@ func TestListQoSPoliciesContract(t *testing.T) {
 		{
 			name:     "unsupported policy type is rejected without calling ONTAP",
 			args:     map[string]any{"cluster_name": contractCluster, "policy_type": "throttle"},
-			wantText: `unsupported policy_type "throttle": must be "fixed" or "adaptive"`,
+			wantText: `enum: throttle does not equal any of: [fixed adaptive]`,
 		},
 		{
 			name:     "missing cluster is rejected without calling ONTAP",

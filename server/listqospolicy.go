@@ -14,7 +14,7 @@ import (
 type ListQoSPoliciesParams struct {
 	Cluster    string `json:"cluster_name" jsonschema:"cluster name, from list_registered_clusters"`
 	SVMName    string `json:"svm_name,omitzero" jsonschema:"filters SVM-scoped policies to this SVM; cluster-scoped policies apply to all SVMs and must always be shown in the response"`
-	PolicyType string `json:"policy_type,omitzero" jsonschema:"filter by policy type: fixed or adaptive"`
+	PolicyType string `json:"policy_type,omitzero" enum:"fixed,adaptive" jsonschema:"filter by policy type: fixed or adaptive"`
 }
 type qoSPolicySVM struct {
 	Name string `json:"name"`

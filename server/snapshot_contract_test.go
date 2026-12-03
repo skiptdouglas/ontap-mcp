@@ -217,7 +217,7 @@ func TestSnapshotContract(t *testing.T) {
 			name:     "modify rejects unknown operation",
 			tool:     "modify_snapshot",
 			args:     modifyArgs("rename", "localsnap"),
-			wantText: `unsupported operation "rename"; supported values: restore, delete`,
+			wantText: `enum: rename does not equal any of: [restore delete]`,
 			wantErr:  true,
 		},
 		{
