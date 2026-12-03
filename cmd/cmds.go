@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/alecthomas/kong"
 	"github.com/netapp/ontap-mcp/config"
@@ -31,12 +32,14 @@ type CLI struct {
 }
 
 type StartCmd struct {
-	Host           string `default:"localhost" help:"Listening address"`
-	Port           int    `default:"8080" help:"Listening port" env:"ONTAP_MCP_PORT"`
-	InspectTraffic bool   `default:"false" help:"Inspect MCP HTTP traffic"`
-	ReadOnly       bool   `default:"false" help:"Run MCP in read-only mode. This disables all tool calls that modify ONTAP state."`
-	Stateless      bool   `default:"false" help:"Run in stateless mode (no mcp-session-id header validation). Required when deploying behind proxies or gateways that don't preserve session headers, e.g. on-premises data gateways."`
-	JSONResponse   bool   `default:"false" help:"Respond with application/json instead of text/event-stream. Required when deploying behind proxies or gateways that do not relay SSE/chunked responses, e.g. on-premises data gateways."`
+	Host           string        `default:"localhost" help:"Listening address"`
+	Port           int           `default:"8080" help:"Listening port" env:"ONTAP_MCP_PORT"`
+	InspectTraffic bool          `default:"false" help:"Inspect MCP HTTP traffic"`
+	ReadOnly       bool          `default:"false" help:"Run MCP in read-only mode. This disables all tool calls that modify ONTAP state."`
+	Stateless      bool          `default:"false" help:"Run in stateless mode (no mcp-session-id header validation). Required when deploying behind proxies or gateways that don't preserve session headers, e.g. on-premises data gateways."`
+	JSONResponse   bool          `default:"false" help:"Respond with application/json instead of text/event-stream. Required when deploying behind proxies or gateways that do not relay SSE/chunked responses, e.g. on-premises data gateways."`
+	JobTimeout     time.Duration `name:"job-timeout" default:"0s" env:"ONTAP_MCP_JOB_TIMEOUT" help:"Maximum time to wait for asynchronous ONTAP jobs (e.g. 5m); overrides config job_timeout (default 3m)."`
+	NoTelemetry    bool          `name:"no-telemetry" default:"false" env:"ONTAP_MCP_NO_TELEMETRY" help:"Disable sending the ontapMcpTag telemetry request to ONTAP clusters."`
 }
 
 func (a *StartCmd) Run(cli *CLI) error {
@@ -68,6 +71,8 @@ func (a *StartCmd) Run(cli *CLI) error {
 		Stateless:      cli.Start.Stateless,
 		JSONResponse:   cli.Start.JSONResponse,
 		ToolMode:       cli.ToolMode,
+		JobTimeout:     cli.Start.JobTimeout,
+		NoTelemetry:    cli.Start.NoTelemetry,
 	}
 
 	app, err := server.NewApp(cfg, opts, logger)

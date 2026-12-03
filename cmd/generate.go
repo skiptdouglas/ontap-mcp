@@ -33,7 +33,7 @@ func (c *APICatalogCmd) Run(cli *CLI) error {
 	if !ok {
 		return fmt.Errorf("poller %q not found in %s", c.Poller, cli.ConfigPath)
 	}
-	client := rest.New(poller)
+	client := rest.New(poller, rest.WithNoTelemetry(cfg.NoTelemetry))
 
 	remote, err := client.GetClusterInfo(context.Background())
 	if err != nil {

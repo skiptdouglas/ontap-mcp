@@ -25,9 +25,19 @@ func TestParseSchedule(t *testing.T) {
 			want:     0,
 		},
 		{
-			name:     "empty string returns 0",
-			schedule: "",
+			name:     "always with whitespace returns 0",
+			schedule: " always ",
 			want:     0,
+		},
+		{
+			name:     "empty string defaults to 24h",
+			schedule: "",
+			want:     24 * time.Hour,
+		},
+		{
+			name:     "whitespace-only string defaults to 24h",
+			schedule: "   ",
+			want:     24 * time.Hour,
 		},
 		{
 			name:     "valid duration 3h",
@@ -47,6 +57,16 @@ func TestParseSchedule(t *testing.T) {
 		{
 			name:     "invalid duration defaults to 24h",
 			schedule: "invalid",
+			want:     24 * time.Hour,
+		},
+		{
+			name:     "non-positive duration defaults to 24h",
+			schedule: "-5m",
+			want:     24 * time.Hour,
+		},
+		{
+			name:     "zero duration defaults to 24h",
+			schedule: "0s",
 			want:     24 * time.Hour,
 		},
 	}
@@ -1113,6 +1133,146 @@ echo "username: scriptuser"
 	}
 	if creds3.Password != "configpass" {
 		t.Errorf("Priority test: inline should win, got creds.Password = %v, want configpass", creds3.Password)
+	}
+}
+
+func TestGetFileCredentials_RelativeToConfigDir(t *testing.T) {
+	cfgDir := t.TempDir()
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+
+	//nolint:gosec // G101: Test credentials, not real secrets
+	credsYAML := `
+Pollers:
+  dc1:
+    username: fileuser
+    password: filepassword
+`
+	if err := os.WriteFile(filepath.Join(cfgDir, "creds.yaml"), []byte(credsYAML), 0o600); err != nil {
+		t.Fatalf("write creds.yaml: %v", err)
+	}
+
+	ontapYAML := `
+Defaults:
+  credentials_file: creds.yaml
+Pollers:
+  dc1:
+    addr: 10.0.0.1
+`
+	ontapPath := filepath.Join(cfgDir, "ontap.yaml")
+	if err := os.WriteFile(ontapPath, []byte(ontapYAML), 0o600); err != nil {
+		t.Fatalf("write ontap.yaml: %v", err)
+	}
+
+	cfg, err := config.ReadConfig(ontapPath)
+	if err != nil {
+		t.Fatalf("ReadConfig() error = %v", err)
+	}
+
+	client := New(cfg.Pollers["dc1"])
+	creds, err := client.getAuth(t.Context())
+	if err != nil {
+		t.Fatalf("getAuth() error = %v", err)
+	}
+	if creds.Username != "fileuser" || creds.Password != "filepassword" {
+		t.Fatalf("got creds = %+v, want fileuser/filepassword", creds)
+	}
+}
+
+func TestGetFileCredentials_FallsBackToCWD(t *testing.T) {
+	cfgDir := t.TempDir()
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+
+	//nolint:gosec // G101: Test credentials, not real secrets
+	credsYAML := `
+Pollers:
+  dc1:
+    username: cwduser
+    password: cwdpassword
+`
+	if err := os.WriteFile(filepath.Join(workDir, "cwd-creds.yaml"), []byte(credsYAML), 0o600); err != nil {
+		t.Fatalf("write cwd-creds.yaml: %v", err)
+	}
+
+	ontapYAML := `
+Pollers:
+  dc1:
+    addr: 10.0.0.1
+    credentials_file: cwd-creds.yaml
+`
+	ontapPath := filepath.Join(cfgDir, "ontap.yaml")
+	if err := os.WriteFile(ontapPath, []byte(ontapYAML), 0o600); err != nil {
+		t.Fatalf("write ontap.yaml: %v", err)
+	}
+
+	cfg, err := config.ReadConfig(ontapPath)
+	if err != nil {
+		t.Fatalf("ReadConfig() error = %v", err)
+	}
+
+	client := New(cfg.Pollers["dc1"])
+	creds, err := client.getAuth(t.Context())
+	if err != nil {
+		t.Fatalf("getAuth() error = %v", err)
+	}
+	if creds.Username != "cwduser" || creds.Password != "cwdpassword" {
+		t.Fatalf("got creds = %+v, want cwduser/cwdpassword", creds)
+	}
+}
+
+func TestGetScriptCredentials_EmptyScheduleDefaultsTo24hCache(t *testing.T) {
+	if !hasBash(t) {
+		return
+	}
+
+	tmpDir := t.TempDir()
+	counterFile := filepath.Join(tmpDir, "count.txt")
+	scriptPath := filepath.Join(tmpDir, "creds.sh")
+	script := fmt.Sprintf(`#!/usr/bin/env bash
+count=0
+if [ -f %q ]; then
+  count=$(cat %q)
+fi
+count=$((count + 1))
+echo "$count" > %q
+echo "username: user$count"
+echo "password: pass$count"
+`, counterFile, counterFile, counterFile)
+	//nolint:gosec // G306: Script needs to be executable
+	if err := os.WriteFile(scriptPath, []byte(script), 0o700); err != nil {
+		t.Fatalf("write script: %v", err)
+	}
+
+	poller := &config.Poller{
+		Name: "dc1",
+		Addr: "10.0.0.1",
+		CredentialsScript: config.CredentialsScript{
+			Path:     scriptPath,
+			Schedule: "", // must default to 24h cache
+		},
+	}
+
+	client := New(poller)
+	creds1, err := client.getAuth(t.Context())
+	if err != nil {
+		t.Fatalf("first getAuth() error = %v", err)
+	}
+	creds2, err := client.getAuth(t.Context())
+	if err != nil {
+		t.Fatalf("second getAuth() error = %v", err)
+	}
+
+	if creds1.Username != "user1" || creds2.Username != "user1" {
+		t.Fatalf("expected cached credentials user1 across calls, got %+v and %+v", creds1, creds2)
+	}
+
+	rawCount, err := os.ReadFile(counterFile)
+	if err != nil {
+		t.Fatalf("read counter: %v", err)
+	}
+	if strings.TrimSpace(string(rawCount)) != "1" {
+		t.Fatalf("script ran %s times, want 1", strings.TrimSpace(string(rawCount)))
 	}
 }
 

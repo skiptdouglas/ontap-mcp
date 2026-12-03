@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/goccy/go-yaml"
@@ -34,6 +35,12 @@ func ReadConfig(path string) (*ONTAP, error) {
 	}
 	cfg.PollersOrdered = orderedConfig.Pollers.namesInOrder
 
+	configDir := filepath.Dir(path)
+	if absPath, err := filepath.Abs(path); err == nil {
+		configDir = filepath.Dir(absPath)
+	}
+	cfg.ConfigDir = configDir
+
 	// Set the Name field for each poller and apply Defaults for any
 	// key that is missing from the poller's own configuration.
 	for name, poller := range cfg.Pollers {
@@ -47,14 +54,17 @@ func ReadConfig(path string) (*ONTAP, error) {
 		if err := poller.applyDefaults(cfg.Defaults); err != nil {
 			return nil, fmt.Errorf("error applying defaults to poller %q: %w", name, err)
 		}
+		poller.ConfigDir = configDir
 	}
 
-	// Drop non-ONTAP pollers (Unix, StorageGRID, E-Series, ...) and pollers
-	// with no addr. Runs after applyDefaults so values inherited from Defaults
-	// count.
+	// Drop disabled pollers, non-ONTAP pollers (Unix, StorageGRID, E-Series, ...),
+	// and pollers with no addr. Runs after applyDefaults so values inherited from
+	// Defaults count.
 	cfg.Skipped = make(map[string]string)
 	for name, poller := range cfg.Pollers {
 		switch {
+		case poller.Disabled():
+			cfg.Skipped[name] = SkipReasonDisabled
 		case !poller.IsONTAP():
 			cfg.Skipped[name] = SkipReasonNotONTAP
 		case poller.Addr == "":
@@ -72,12 +82,34 @@ func ReadConfig(path string) (*ONTAP, error) {
 	return &cfg, nil
 }
 
+// SkipReasonDisabled is the ONTAP.Skipped reason for a poller with disabled: true.
+const SkipReasonDisabled = "disabled"
+
 // SkipReasonNotONTAP is the ONTAP.Skipped reason for a poller without ONTAP collectors.
 const SkipReasonNotONTAP = "no ONTAP collectors"
 
 // SkipReasonNoAddr is the ONTAP.Skipped reason for a poller with no addr, which
 // ontap-mcp cannot connect to.
 const SkipReasonNoAddr = "no addr"
+
+// ResolvePath resolves a file path referenced from ontap.yaml.
+// Absolute paths and paths with no configDir are returned unchanged.
+// Relative paths are resolved relative to configDir first, falling back to the
+// original working-directory-relative path if the config-relative file does not
+// exist and the working-directory file does.
+func ResolvePath(filePath, configDir string) string {
+	if filePath == "" || filepath.IsAbs(filePath) || configDir == "" {
+		return filePath
+	}
+	candidate := filepath.Join(configDir, filePath)
+	if _, err := os.Stat(candidate); err == nil {
+		return candidate
+	}
+	if _, err := os.Stat(filePath); err == nil {
+		return filePath
+	}
+	return candidate
+}
 
 // ontapCollectors mirrors Harvest's conf.IsONTAPCollector; keep the two in sync.
 // Names match exactly, as in Harvest.
@@ -129,13 +161,22 @@ func (p *Poller) InsecureTLS() bool {
 	return p.UseInsecureTLS != nil && *p.UseInsecureTLS
 }
 
+// Disabled reports the effective disabled value, treating an unset (nil) field
+// as false.
+func (p *Poller) Disabled() bool {
+	return p.IsDisabled != nil && *p.IsDisabled
+}
+
 type ONTAP struct {
 	Pollers        map[string]*Poller `yaml:"Pollers,omitempty"`
 	Defaults       *Poller            `yaml:"Defaults,omitempty"`
 	McpAuth        *OAuth             `yaml:"McpAuth,omitempty"`
 	TLS            *TLS               `yaml:"Tls,omitempty"`
+	JobTimeout     string             `yaml:"job_timeout,omitempty"`
+	NoTelemetry    bool               `yaml:"no_telemetry,omitempty"`
 	PollersOrdered []string           `yaml:"-"` // poller names in same order as yaml config
 	Skipped        map[string]string  `yaml:"-"` // dropped poller -> reason
+	ConfigDir      string             `yaml:"-"` // directory containing the config file
 }
 
 type OAuth struct {
@@ -230,14 +271,16 @@ type Poller struct {
 	CredentialsFile   string            `yaml:"credentials_file,omitempty"`
 	CredentialsScript CredentialsScript `yaml:"credentials_script,omitempty"`
 	Datacenter        string            `yaml:"datacenter,omitempty"`
-	IsDisabled        bool              `yaml:"disabled,omitempty"`
+	IsDisabled        *bool             `yaml:"disabled,omitempty"`
+	JobTimeout        string            `yaml:"job_timeout,omitempty"`
 	Password          string            `yaml:"password,omitempty"`
 	Recorder          Recorder          `yaml:"recorder,omitempty"`
 	SslCert           string            `yaml:"ssl_cert,omitempty"`
 	SslKey            string            `yaml:"ssl_key,omitempty"`
 	UseInsecureTLS    *bool             `yaml:"use_insecure_tls,omitempty"`
 	Username          string            `yaml:"username,omitempty"`
-	Name              string
+	Name              string            `yaml:"-"`
+	ConfigDir         string            `yaml:"-"`
 }
 
 type CredentialsScript struct {

@@ -218,3 +218,7 @@ Example — collection with filter:
 Example — snapshots for a volume (2 calls):
 Call 1: {"cluster_name":"dc1","path":"/storage/volumes","fields":"uuid","filters":{"name":"vol1","svm.name":"vs1"}}
 Call 2: {"cluster_name":"dc1","path":"/storage/volumes/{volume.uuid}/snapshots","path_params":{"volume.uuid":"<uuid-from-call-1>"},"fields":"name,create_time,comment"}`
+
+const GetJob = `Get the current status of an asynchronous ONTAP cluster job by UUID.
+Use this tool to check progress or completion of a job when a mutating operation times out waiting for the job to finish.
+Returns the job UUID, state (queued, running, paused, success, failure), description, message, timestamps, SVM, and any error details.`
