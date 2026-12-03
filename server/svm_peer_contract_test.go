@@ -154,7 +154,7 @@ func TestSVMPeerContract(t *testing.T) {
 				"applications":             []string{"unsupported"},
 			},
 			scripts: map[string][]exchange{svmPeerSourceCluster: {}, svmPeerDestinationCluster: {}},
-			want:    `application "unsupported" found`,
+			want:    `enum: unsupported does not equal any of: [snapmirror file_copy lun_copy flexcache]`,
 			wantErr: true,
 		},
 	}

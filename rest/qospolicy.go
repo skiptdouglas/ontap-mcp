@@ -263,6 +263,8 @@ func (c *Client) UpdateQoSPolicy(ctx context.Context, qosPolicy ontap.QoSPolicy,
 		return fmt.Errorf("failed to update qos policy %s on svm %s because it does not exist", oldQosPolicyName, svmName)
 	}
 
+	recordUUID(ctx, qPolicy.Records[0].UUID)
+
 	builder2 := c.baseRequestBuilder(`/api/storage/qos/policies/`+qPolicy.Records[0].UUID, &statusCode, responseHeaders).
 		Patch().
 		ToBytesBuffer(&buf).
@@ -300,6 +302,8 @@ func (c *Client) DeleteQoSPolicy(ctx context.Context, qosPolicy ontap.QoSPolicy)
 	if qPolicy.NumRecords == 0 {
 		return fmt.Errorf("failed to delete qos policy %s on svm %s because it does not exist", qosPolicy.Name, qosPolicy.SVM.Name)
 	}
+
+	recordUUID(ctx, qPolicy.Records[0].UUID)
 
 	builder2 := c.baseRequestBuilder(`/api/storage/qos/policies/`+qPolicy.Records[0].UUID, &statusCode, responseHeaders).
 		Delete().

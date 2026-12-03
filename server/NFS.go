@@ -4,70 +4,75 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
-	"strings"
 )
 
-func (a *App) CreateNFSExportPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateNFSExportPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyCreate) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nfsExportPolicyCreate, err := newCreateNFSExportPolicy(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateNFSExportPolicy(ctx, nfsExportPolicyCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NFS Export Policy created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NFS Export Policy created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "nfs_export_policy",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.ExportPolicy,
+		PolicyName:   parameters.ExportPolicy,
+	})
 }
 
-func (a *App) UpdateNFSExportPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicy) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateNFSExportPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicy) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nfsExportPolicyUpdate, err := newUpdateNFSExportPolicy(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateNFSExportPolicy(ctx, parameters.SVM, parameters.ExportPolicy, nfsExportPolicyUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NFS Export Policy updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NFS Export Policy updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "nfs_export_policy",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.ExportPolicy,
+		NewName:      parameters.NewExportPolicy,
+		PolicyName:   parameters.ExportPolicy,
+	})
 }
 
 // newUpdateNFSExportPolicy validates the customer provided arguments and converts them into
@@ -116,71 +121,77 @@ func newUpdateNFSExportPolicy(in tool.NFSExportPolicy) (ontap.ExportPolicy, erro
 	return out, nil
 }
 
-func (a *App) DeleteNFSExportPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicy) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteNFSExportPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicy) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nfsExportPolicyDelete, err := newDeleteNFSExportPolicy(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteNFSExportPolicy(ctx, nfsExportPolicyDelete)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NFS Export Policy deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NFS Export Policy deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "nfs_export_policy",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.ExportPolicy,
+		PolicyName:   parameters.ExportPolicy,
+	})
 }
 
-func (a *App) ModifyNFSExportPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyNFSExportPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.ExportPolicy == "" {
-		return nil, nil, errors.New("export policy name is required")
+		return writeError(errors.New("export policy name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		nfsExportPolicyUpdate, err := updateNFSExportPolicyValidation(parameters.NFSExportPolicyUpdate)
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateNFSExportPolicy(ctx, parameters.SVM, parameters.ExportPolicy, nfsExportPolicyUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "NFS Export Policy updated successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("NFS Export Policy updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "nfs_export_policy",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.ExportPolicy,
+			NewName:      parameters.NFSExportPolicyUpdate.NewExportPolicy,
+			PolicyName:   parameters.ExportPolicy,
+		})
 	case "delete":
 		nfsExportPolicyDelete := ontap.ExportPolicy{
 			SVM:  ontap.NameAndUUID{Name: parameters.SVM},
@@ -189,16 +200,19 @@ func (a *App) ModifyNFSExportPolicy(ctx context.Context, _ *mcp.CallToolRequest,
 
 		err = client.DeleteNFSExportPolicy(ctx, nfsExportPolicyDelete)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "NFS Export Policy deleted successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("NFS Export Policy deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "nfs_export_policy",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.ExportPolicy,
+			PolicyName:   parameters.ExportPolicy,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
@@ -305,34 +319,34 @@ func newCreateNFSExportPolicy(in tool.NFSExportPolicyCreate) (ontap.ExportPolicy
 	return out, nil
 }
 
-func (a *App) CreateNFSExportPoliciesRule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyRulesCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateNFSExportPoliciesRule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyRulesCreate) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nfsExportPolicyRulesCreate, err := newCreateNFSExportPolicyRules(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateNFSExportPolicyRules(ctx, parameters.SVM, parameters.ExportPolicy, nfsExportPolicyRulesCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NFS Export Policy Rules created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NFS Export Policy Rules created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "nfs_export_policy_rule",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		PolicyName:   parameters.ExportPolicy,
+	})
 }
 
 // newCreateNFSExportPolicyRules validates the customer provided arguments and converts them into
@@ -363,34 +377,34 @@ func newCreateNFSExportPolicyRules(in tool.NFSExportPolicyRulesCreate) (ontap.Ru
 	return out, nil
 }
 
-func (a *App) UpdateNFSExportPoliciesRule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyRules) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateNFSExportPoliciesRule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyRules) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nfsExportPolicyRulesUpdate, err := newUpdateNFSExportPolicyRules(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateNFSExportPolicyRules(ctx, parameters.SVM, parameters.ExportPolicy, parameters.OldClientMatch, parameters.OldROrule, parameters.OldRWrule, nfsExportPolicyRulesUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NFS Export Policy Rules updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NFS Export Policy Rules updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "nfs_export_policy_rule",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		PolicyName:   parameters.ExportPolicy,
+	})
 }
 
 // newUpdateNFSExportPolicyRules validates the customer provided arguments and converts them into
@@ -430,59 +444,60 @@ func newUpdateNFSExportPolicyRules(in tool.NFSExportPolicyRules) (ontap.Rule, er
 	return out, nil
 }
 
-func (a *App) DeleteNFSExportPoliciesRule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyRules) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteNFSExportPoliciesRule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyRules) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nfsExportPolicyRulesDelete, err := newDeleteNFSExportPolicyRules(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteNFSExportPolicyRules(ctx, parameters.SVM, parameters.ExportPolicy, nfsExportPolicyRulesDelete)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NFS Export Policy Rules deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NFS Export Policy Rules deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "nfs_export_policy_rule",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		PolicyName:   parameters.ExportPolicy,
+	})
 }
 
-func (a *App) ModifyNFSExportPoliciesRule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyRulesModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyNFSExportPoliciesRule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSExportPolicyRulesModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.ExportPolicy == "" {
-		return nil, nil, errors.New("export policy name is required")
+		return writeError(errors.New("export policy name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		nfsExportPolicyRulesUpdate, err := updateNFSExportPoliciesRuleValidation(parameters.NFSExportPolicyRulesUpdate)
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		oldClientMatch := parameters.NFSExportPolicyRulesUpdate.OldClientMatch
@@ -491,32 +506,36 @@ func (a *App) ModifyNFSExportPoliciesRule(ctx context.Context, _ *mcp.CallToolRe
 
 		err = client.UpdateNFSExportPolicyRules(ctx, parameters.SVM, parameters.ExportPolicy, oldClientMatch, oldROrule, oldRWrule, nfsExportPolicyRulesUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "NFS Export Policy Rule updated successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("NFS Export Policy Rule updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "nfs_export_policy_rule",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			PolicyName:   parameters.ExportPolicy,
+		})
 	case "delete":
 		nfsExportPolicyRulesDelete, err := deleteNFSExportPoliciesRuleValidation(parameters.NFSExportPolicyRulesUpdate)
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.DeleteNFSExportPolicyRules(ctx, parameters.SVM, parameters.ExportPolicy, nfsExportPolicyRulesDelete)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "NFS Export Policy Rule deleted successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("NFS Export Policy Rule deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "nfs_export_policy_rule",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			PolicyName:   parameters.ExportPolicy,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 

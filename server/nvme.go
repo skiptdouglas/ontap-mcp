@@ -4,137 +4,156 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateNVMeService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeService) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateNVMeService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nvmeServiceCreate, err := newCreateNVMeService(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateNVMeService(ctx, nvmeServiceCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Service created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Service created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "nvme_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) UpdateNVMeService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeService) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateNVMeService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nvmeServiceUpdate, err := newUpdateNVMeService(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateNVMeService(ctx, parameters.SVM, nvmeServiceUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Service updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Service updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "nvme_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) DeleteNVMeService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeService) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteNVMeService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := newDeleteNVMeService(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteNVMeService(ctx, parameters.SVM)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Service deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Service deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "nvme_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+	})
 }
 
-func (a *App) ModifyNVMeService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeServiceModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyNVMeService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeServiceModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		nvmeServiceUpdate, err := newUpdateNVMeService(tool.NVMeService{SVM: parameters.SVM, Enabled: parameters.NVMeServiceUpdate.Enabled})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateNVMeService(ctx, parameters.SVM, nvmeServiceUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "NVMe Service updated successfully"}}}, nil, nil
+		return writeSuccess("NVMe Service updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "nvme_service",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.SVM,
+			State:        boolPtrState(parameters.NVMeServiceUpdate.Enabled),
+		})
 	case "delete":
 		err = client.DeleteNVMeService(ctx, parameters.SVM)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "NVMe Service deleted successfully"}}}, nil, nil
+		return writeSuccess("NVMe Service deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "nvme_service",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.SVM,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
@@ -145,7 +164,9 @@ func newCreateNVMeService(in tool.NVMeService) (ontap.NVMeService, error) {
 	}
 
 	out.SVM = ontap.NameAndUUID{Name: in.SVM}
-	out.Enabled = in.Enabled
+	if in.Enabled != nil {
+		out.Enabled = strconv.FormatBool(*in.Enabled)
+	}
 	return out, nil
 }
 
@@ -154,10 +175,10 @@ func newUpdateNVMeService(in tool.NVMeService) (ontap.NVMeService, error) {
 	if in.SVM == "" {
 		return out, errors.New("SVM name is required")
 	}
-	out.Enabled = in.Enabled
-	if out.Enabled == "" {
+	if in.Enabled == nil {
 		return out, errors.New("at least one field must be provided for update (e.g. enabled)")
 	}
+	out.Enabled = strconv.FormatBool(*in.Enabled)
 	return out, nil
 }
 
@@ -168,135 +189,154 @@ func newDeleteNVMeService(in tool.NVMeService) error {
 	return nil
 }
 
-func (a *App) CreateNVMeSubsystem(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystem) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateNVMeSubsystem(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystem) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nvmeSubsystemCreate, err := newCreateNVMeSubsystem(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateNVMeSubsystem(ctx, nvmeSubsystemCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Subsystem created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Subsystem created successfully", info, WriteResult{
+		Operation:     "create",
+		ResourceType:  "nvme_subsystem",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		Name:          parameters.Name,
+		SubsystemName: parameters.Name,
+		HostNQNs:      parameters.HostNQNs,
+	})
 }
 
-func (a *App) UpdateNVMeSubsystem(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystem) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateNVMeSubsystem(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystem) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nvmeSubsystemUpdate, err := newUpdateNVMeSubsystem(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateNVMeSubsystem(ctx, parameters.SVM, parameters.Name, nvmeSubsystemUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Subsystem updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Subsystem updated successfully", info, WriteResult{
+		Operation:     "update",
+		ResourceType:  "nvme_subsystem",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		Name:          parameters.Name,
+		SubsystemName: parameters.Name,
+	})
 }
 
-func (a *App) DeleteNVMeSubsystem(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystem) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteNVMeSubsystem(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystem) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := newDeleteNVMeSubsystem(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteNVMeSubsystem(ctx, parameters.SVM, parameters.Name, parameters.AllowDeleteWhileMapped, parameters.AllowDeleteWithHosts)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Subsystem deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Subsystem deleted successfully", info, WriteResult{
+		Operation:     "delete",
+		ResourceType:  "nvme_subsystem",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		Name:          parameters.Name,
+		SubsystemName: parameters.Name,
+	})
 }
 
-func (a *App) ModifyNVMeSubsystem(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyNVMeSubsystem(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.Name == "" {
-		return nil, nil, errors.New("NVMe subsystem name is required")
+		return writeError(errors.New("NVMe subsystem name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		nvmeSubsystemUpdate, err := newUpdateNVMeSubsystem(tool.NVMeSubsystem{SVM: parameters.SVM, Name: parameters.Name, Comment: parameters.NVMeSubsystemUpdate.Comment})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateNVMeSubsystem(ctx, parameters.SVM, parameters.Name, nvmeSubsystemUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "NVMe Subsystem updated successfully"}}}, nil, nil
+		return writeSuccess("NVMe Subsystem updated successfully", info, WriteResult{
+			Operation:     "update",
+			ResourceType:  "nvme_subsystem",
+			Cluster:       parameters.Cluster,
+			SVM:           parameters.SVM,
+			Name:          parameters.Name,
+			SubsystemName: parameters.Name,
+		})
 	case "delete":
 		err = client.DeleteNVMeSubsystem(ctx, parameters.SVM, parameters.Name, parameters.AllowDeleteWhileMapped, parameters.AllowDeleteWithHosts)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "NVMe Subsystem deleted successfully"}}}, nil, nil
+		return writeSuccess("NVMe Subsystem deleted successfully", info, WriteResult{
+			Operation:     "delete",
+			ResourceType:  "nvme_subsystem",
+			Cluster:       parameters.Cluster,
+			SVM:           parameters.SVM,
+			Name:          parameters.Name,
+			SubsystemName: parameters.Name,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
@@ -354,63 +394,71 @@ func newDeleteNVMeSubsystem(in tool.NVMeSubsystem) error {
 	return nil
 }
 
-func (a *App) AddNVMeSubsystemHost(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemHost) (*mcp.CallToolResult, any, error) {
+func (a *App) AddNVMeSubsystemHost(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemHost) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nvmeSubsystemHostAdd, err := newAddNVMeSubsystemHost(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.AddNVMeSubsystemHost(ctx, parameters.SVM, parameters.Name, nvmeSubsystemHostAdd)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Subsystem Host added successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	nqns := parameters.Records
+	if parameters.NQN != "" {
+		nqns = []string{parameters.NQN}
+	}
+	return writeSuccess("NVMe Subsystem Host added successfully", info, WriteResult{
+		Operation:     "add",
+		ResourceType:  "nvme_subsystem_host",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		Name:          parameters.Name,
+		SubsystemName: parameters.Name,
+		HostNQNs:      nqns,
+	})
 }
 
-func (a *App) RemoveNVMeSubsystemHost(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemHost) (*mcp.CallToolResult, any, error) {
+func (a *App) RemoveNVMeSubsystemHost(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemHost) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := newRemoveNVMeSubsystemHost(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.RemoveNVMeSubsystemHost(ctx, parameters.SVM, parameters.Name, parameters.NQN)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Subsystem Host removed successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Subsystem Host removed successfully", info, WriteResult{
+		Operation:     "remove",
+		ResourceType:  "nvme_subsystem_host",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		Name:          parameters.Name,
+		SubsystemName: parameters.Name,
+		HostNQNs:      []string{parameters.NQN},
+	})
 }
 
 func newAddNVMeSubsystemHost(in tool.NVMeSubsystemHost) (ontap.NVMeSubsystemHost, error) {
@@ -458,135 +506,153 @@ func newRemoveNVMeSubsystemHost(in tool.NVMeSubsystemHost) error {
 	return nil
 }
 
-func (a *App) CreateNVMeNamespace(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeNamespace) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateNVMeNamespace(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeNamespace) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nvmeNamespaceCreate, err := newCreateNVMeNamespace(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateNVMeNamespace(ctx, nvmeNamespaceCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Namespace created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Namespace created successfully", info, WriteResult{
+		Operation:     "create",
+		ResourceType:  "nvme_namespace",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		Name:          parameters.Name,
+		NamespaceName: parameters.Name,
+	})
 }
 
-func (a *App) UpdateNVMeNamespace(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeNamespace) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateNVMeNamespace(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeNamespace) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nvmeNamespaceUpdate, err := newUpdateNVMeNamespace(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateNVMeNamespace(ctx, parameters.SVM, parameters.Name, nvmeNamespaceUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Namespace updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Namespace updated successfully", info, WriteResult{
+		Operation:     "update",
+		ResourceType:  "nvme_namespace",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		Name:          parameters.Name,
+		NamespaceName: parameters.Name,
+	})
 }
 
-func (a *App) DeleteNVMeNamespace(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeNamespace) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteNVMeNamespace(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeNamespace) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := newDeleteNVMeNamespace(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteNVMeNamespace(ctx, parameters.SVM, parameters.Name, parameters.AllowDeleteWhileMapped)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Namespace deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Namespace deleted successfully", info, WriteResult{
+		Operation:     "delete",
+		ResourceType:  "nvme_namespace",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		Name:          parameters.Name,
+		NamespaceName: parameters.Name,
+	})
 }
 
-func (a *App) ModifyNVMeNamespace(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeNamespaceModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyNVMeNamespace(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeNamespaceModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.Name == "" {
-		return nil, nil, errors.New("NVMe namespace name is required")
+		return writeError(errors.New("NVMe namespace name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		nvmeNamespaceUpdate, err := newUpdateNVMeNamespace(tool.NVMeNamespace{SVM: parameters.SVM, Name: parameters.Name, Size: parameters.NVMeNamespaceUpdate.Size})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateNVMeNamespace(ctx, parameters.SVM, parameters.Name, nvmeNamespaceUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "NVMe Namespace updated successfully"}}}, nil, nil
+		return writeSuccess("NVMe Namespace updated successfully", info, WriteResult{
+			Operation:     "update",
+			ResourceType:  "nvme_namespace",
+			Cluster:       parameters.Cluster,
+			SVM:           parameters.SVM,
+			Name:          parameters.Name,
+			NamespaceName: parameters.Name,
+		})
 	case "delete":
 		err = client.DeleteNVMeNamespace(ctx, parameters.SVM, parameters.Name, parameters.AllowDeleteWhileMapped)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "NVMe Namespace deleted successfully"}}}, nil, nil
+		return writeSuccess("NVMe Namespace deleted successfully", info, WriteResult{
+			Operation:     "delete",
+			ResourceType:  "nvme_namespace",
+			Cluster:       parameters.Cluster,
+			SVM:           parameters.SVM,
+			Name:          parameters.Name,
+			NamespaceName: parameters.Name,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
@@ -641,63 +707,65 @@ func newDeleteNVMeNamespace(in tool.NVMeNamespace) error {
 	return nil
 }
 
-func (a *App) CreateNVMeSubsystemMap(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemMap) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateNVMeSubsystemMap(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemMap) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nvmeSubsystemMapCreate, err := newCreateNVMeSubsystemMap(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateNVMeSubsystemMap(ctx, nvmeSubsystemMapCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Subsystem Map created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Subsystem Map created successfully", info, WriteResult{
+		Operation:     "create",
+		ResourceType:  "nvme_subsystem_map",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		SubsystemName: parameters.Subsystem,
+		NamespaceName: parameters.Namespace,
+	})
 }
 
-func (a *App) DeleteNVMeSubsystemMap(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemMap) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteNVMeSubsystemMap(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NVMeSubsystemMap) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := newDeleteNVMeSubsystemMap(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteNVMeSubsystemMap(ctx, parameters.SVM, parameters.Subsystem, parameters.Namespace)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "NVMe Subsystem Map deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("NVMe Subsystem Map deleted successfully", info, WriteResult{
+		Operation:     "delete",
+		ResourceType:  "nvme_subsystem_map",
+		Cluster:       parameters.Cluster,
+		SVM:           parameters.SVM,
+		SubsystemName: parameters.Subsystem,
+		NamespaceName: parameters.Namespace,
+	})
 }
 
 func newCreateNVMeSubsystemMap(in tool.NVMeSubsystemMap) (ontap.NVMeSubsystemMap, error) {

@@ -24,7 +24,11 @@ func (c *Client) CreateCIFSShare(ctx context.Context, cifsShare ontap.CIFSShare)
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) UpdateCIFSShare(ctx context.Context, svmName, cifsShareName string, cifsShare ontap.CIFSShare) error {

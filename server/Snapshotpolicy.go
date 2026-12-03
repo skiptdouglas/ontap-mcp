@@ -4,138 +4,150 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/netapp/ontap-mcp/ontap"
-	"github.com/netapp/ontap-mcp/tool"
 	"strconv"
 	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
+	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicyCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicyCreate) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	snapshotPolicyCreate, err := newCreateSnapshotPolicy(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateSnapshotPolicy(ctx, snapshotPolicyCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Snapshot policy created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Snapshot policy created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "snapshot_policy",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		PolicyName:   parameters.Name,
+		ScheduleName: parameters.Schedule,
+	})
 }
 
-func (a *App) UpdateSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicy) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicy) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	snapshotPolicyUpdate, err := newUpdateSnapshotPolicy(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateSnapshotPolicy(ctx, snapshotPolicyUpdate, parameters.Name, parameters.SVM)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Snapshot policy updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Snapshot policy updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "snapshot_policy",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		PolicyName:   parameters.Name,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) DeleteSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicy) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicy) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	snapshotPolicyDelete, err := newDeleteSnapshotPolicy(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteSnapshotPolicy(ctx, snapshotPolicyDelete)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Snapshot policy deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Snapshot policy deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "snapshot_policy",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		PolicyName:   parameters.Name,
+	})
 }
 
-func (a *App) ModifySnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicyModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifySnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicyModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.Name == "" {
-		return nil, nil, errors.New("snapshot policy name is required")
+		return writeError(errors.New("snapshot policy name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		snapshotPolicyUpdate, err := updateSnapshotPolicyValidation(parameters.SnapshotPolicyUpdate)
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateSnapshotPolicy(ctx, snapshotPolicyUpdate, parameters.Name, parameters.SVM)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "Snapshot policy updated successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("Snapshot policy updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "snapshot_policy",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.Name,
+			PolicyName:   parameters.Name,
+			State:        boolPtrState(parameters.SnapshotPolicyUpdate.Enabled),
+		})
 	case "delete":
 		snapshotPolicyDelete := ontap.SnapshotPolicy{
 			SVM:  ontap.NameAndUUID{Name: parameters.SVM},
@@ -144,16 +156,19 @@ func (a *App) ModifySnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, 
 
 		err = client.DeleteSnapshotPolicy(ctx, snapshotPolicyDelete)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "Snapshot policy deleted successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("Snapshot policy deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "snapshot_policy",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.Name,
+			PolicyName:   parameters.Name,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
@@ -165,8 +180,8 @@ func updateSnapshotPolicyValidation(in tool.SnapshotPolicyUpdate) (ontap.Snapsho
 		out.Comment = in.Comment
 		hasUpdate = true
 	}
-	if in.Enabled != "" {
-		out.Enabled = in.Enabled
+	if in.Enabled != nil {
+		out.Enabled = strconv.FormatBool(*in.Enabled)
 		hasUpdate = true
 	}
 
@@ -222,8 +237,8 @@ func newUpdateSnapshotPolicy(in tool.SnapshotPolicy) (ontap.SnapshotPolicy, erro
 		out.Comment = in.Comment
 		hasUpdate = true
 	}
-	if in.Enabled != "" {
-		out.Enabled = in.Enabled
+	if in.Enabled != nil {
+		out.Enabled = strconv.FormatBool(*in.Enabled)
 		hasUpdate = true
 	}
 
@@ -251,34 +266,34 @@ func newDeleteSnapshotPolicy(in tool.SnapshotPolicy) (ontap.SnapshotPolicy, erro
 	return out, nil
 }
 
-func (a *App) CreateSchedule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Schedule) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateSchedule(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Schedule) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	scheduleCreate, err := newCreateSchedule(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateSchedule(ctx, scheduleCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Schedule created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Schedule created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "schedule",
+		Cluster:      parameters.Cluster,
+		Name:         parameters.Name,
+		ScheduleName: parameters.Name,
+	})
 }
 
 // newCreateSchedule validates the customer provided arguments and converts them into
@@ -387,140 +402,164 @@ func convertCron(cronStr string, out *ontap.Schedule) error {
 	return nil
 }
 
-func (a *App) AddScheduleInSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicySchedule) (*mcp.CallToolResult, any, error) {
+func (a *App) AddScheduleInSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicySchedule) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	scheduleEntry, err := newAddScheduleInSnapshotPolicy(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.AddScheduleInSnapshotPolicy(ctx, parameters.PolicyName, parameters.SVM, scheduleEntry)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "Schedule added to snapshot policy successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("Schedule added to snapshot policy successfully", info, WriteResult{
+		Operation:    "add",
+		ResourceType: "snapshot_policy_schedule",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.ScheduleName,
+		PolicyName:   parameters.PolicyName,
+		ScheduleName: parameters.ScheduleName,
+	})
 }
 
-func (a *App) UpdateScheduleInSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicySchedule) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateScheduleInSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicySchedule) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	scheduleEntry, err := newUpdateScheduleInSnapshotPolicy(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateScheduleInSnapshotPolicy(ctx, parameters.PolicyName, parameters.SVM, parameters.ScheduleName, scheduleEntry)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "Schedule in snapshot policy updated successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("Schedule in snapshot policy updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "snapshot_policy_schedule",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.ScheduleName,
+		PolicyName:   parameters.PolicyName,
+		ScheduleName: parameters.ScheduleName,
+	})
 }
 
-func (a *App) RemoveScheduleInSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicySchedule) (*mcp.CallToolResult, any, error) {
+func (a *App) RemoveScheduleInSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicySchedule) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := validateDeleteScheduleInSnapshotPolicy(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.RemoveScheduleInSnapshotPolicy(ctx, parameters.PolicyName, parameters.SVM, parameters.ScheduleName)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "Schedule removed from snapshot policy successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("Schedule removed from snapshot policy successfully", info, WriteResult{
+		Operation:    "remove",
+		ResourceType: "snapshot_policy_schedule",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.ScheduleName,
+		PolicyName:   parameters.PolicyName,
+		ScheduleName: parameters.ScheduleName,
+	})
 }
 
-func (a *App) ModifyScheduleInSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicyScheduleModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyScheduleInSnapshotPolicy(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SnapshotPolicyScheduleModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.PolicyName == "" {
-		return nil, nil, errors.New("snapshot policy name is required")
+		return writeError(errors.New("snapshot policy name is required"))
 	}
 	if parameters.ScheduleName == "" {
-		return nil, nil, errors.New("schedule name is required")
+		return writeError(errors.New("schedule name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		scheduleUpdate, err := updateScheduleInSnapshotPolicyValidation(parameters.SnapshotPolicyScheduleUpdate)
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateScheduleInSnapshotPolicy(ctx, parameters.PolicyName, parameters.SVM, parameters.ScheduleName, scheduleUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "Schedule updated in snapshot policy successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("Schedule updated in snapshot policy successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "snapshot_policy_schedule",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.ScheduleName,
+			PolicyName:   parameters.PolicyName,
+			ScheduleName: parameters.ScheduleName,
+		})
 	case "remove":
 		err = client.RemoveScheduleInSnapshotPolicy(ctx, parameters.PolicyName, parameters.SVM, parameters.ScheduleName)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "Schedule removed from snapshot policy successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("Schedule removed from snapshot policy successfully", info, WriteResult{
+			Operation:    "remove",
+			ResourceType: "snapshot_policy_schedule",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.ScheduleName,
+			PolicyName:   parameters.PolicyName,
+			ScheduleName: parameters.ScheduleName,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, remove", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, remove", parameters.Operation))
 	}
 }
 

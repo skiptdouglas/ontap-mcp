@@ -4,244 +4,267 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateIscsiService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IscsiService) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateIscsiService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IscsiService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	iscsiServiceCreate, err := newCreateIscsiService(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateIscsiService(ctx, iscsiServiceCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "iSCSI Service created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("iSCSI Service created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "iscsi_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) UpdateIscsiService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IscsiService) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateIscsiService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IscsiService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	iscsiServiceUpdate, err := newUpdateIscsiService(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateIscsiService(ctx, parameters.SVM, iscsiServiceUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "iSCSI Service updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("iSCSI Service updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "iscsi_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) DeleteIscsiService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IscsiService) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteIscsiService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IscsiService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := newDeleteIscsiService(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteIscsiService(ctx, parameters.SVM)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "iSCSI Service deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("iSCSI Service deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "iscsi_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+	})
 }
 
-func (a *App) ModifyIscsiService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IscsiServiceModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyIscsiService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.IscsiServiceModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		iscsiServiceUpdate, err := newUpdateIscsiService(tool.IscsiService{SVM: parameters.SVM, Enabled: parameters.IscsiServiceUpdate.Enabled})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateIscsiService(ctx, parameters.SVM, iscsiServiceUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "iSCSI Service updated successfully"}}}, nil, nil
+		return writeSuccess("iSCSI Service updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "iscsi_service",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.SVM,
+			State:        boolPtrState(parameters.IscsiServiceUpdate.Enabled),
+		})
 	case "delete":
 		err = client.DeleteIscsiService(ctx, parameters.SVM)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "iSCSI Service deleted successfully"}}}, nil, nil
+		return writeSuccess("iSCSI Service deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "iscsi_service",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.SVM,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
-func (a *App) CreateNetworkIPInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NetworkIPInterface) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateNetworkIPInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NetworkIPInterface) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	networkIPInterfaceCreate, err := newCreateNetworkIPInterface(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateNetworkIPInterface(ctx, networkIPInterfaceCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Network IP interface created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Network IP interface created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "network_ip_interface",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		Scope:        parameters.Scope,
+	})
 }
 
-func (a *App) UpdateNetworkIPInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NetworkIPInterface) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateNetworkIPInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NetworkIPInterface) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	networkIPInterfaceUpdate, err := newUpdateNetworkIPInterface(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateNetworkIPInterface(ctx, parameters.Scope, parameters.Name, parameters.SVM, networkIPInterfaceUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Network IP interface updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Network IP interface updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "network_ip_interface",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		Scope:        parameters.Scope,
+	})
 }
 
-func (a *App) DeleteNetworkIPInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NetworkIPInterface) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteNetworkIPInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NetworkIPInterface) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := validateNwInterface(parameters.Name, parameters.Scope, parameters.SVM); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteNetworkIPInterface(ctx, parameters.Scope, parameters.Name, parameters.SVM)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Network IP interface deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Network IP interface deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "network_ip_interface",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		Scope:        parameters.Scope,
+	})
 }
 
-func (a *App) ModifyNetworkIPInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NetworkIPInterfaceModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyNetworkIPInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NetworkIPInterfaceModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := validateNwInterface(parameters.Name, parameters.Scope, parameters.SVM); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		networkIPInterfaceUpdate, err := newUpdateNetworkIPInterface(tool.NetworkIPInterface{
@@ -252,24 +275,38 @@ func (a *App) ModifyNetworkIPInterface(ctx context.Context, _ *mcp.CallToolReque
 			ServicePolicy: parameters.NetworkIPInterfaceUpdate.ServicePolicy,
 		})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateNetworkIPInterface(ctx, parameters.Scope, parameters.Name, parameters.SVM, networkIPInterfaceUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Network IP interface updated successfully"}}}, nil, nil
+		return writeSuccess("Network IP interface updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "network_ip_interface",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.Name,
+			Scope:        parameters.Scope,
+		})
 	case "delete":
 		err = client.DeleteNetworkIPInterface(ctx, parameters.Scope, parameters.Name, parameters.SVM)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Network IP interface deleted successfully"}}}, nil, nil
+		return writeSuccess("Network IP interface deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "network_ip_interface",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.Name,
+			Scope:        parameters.Scope,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
@@ -283,7 +320,9 @@ func newCreateIscsiService(in tool.IscsiService) (ontap.IscsiService, error) {
 	}
 
 	out.SVM = ontap.NameAndUUID{Name: in.SVM}
-	out.Enabled = in.Enabled
+	if in.Enabled != nil {
+		out.Enabled = strconv.FormatBool(*in.Enabled)
+	}
 	return out, nil
 }
 
@@ -292,10 +331,10 @@ func newUpdateIscsiService(in tool.IscsiService) (ontap.IscsiService, error) {
 	if in.SVM == "" {
 		return out, errors.New("SVM name is required")
 	}
-	out.Enabled = in.Enabled
-	if out.Enabled == "" {
+	if in.Enabled == nil {
 		return out, errors.New("at least one field must be provided for update (e.g. enabled)")
 	}
+	out.Enabled = strconv.FormatBool(*in.Enabled)
 	return out, nil
 }
 
@@ -365,8 +404,8 @@ func newUpdateNetworkIPInterface(in tool.NetworkIPInterface) (ontap.NetworkIPInt
 	}
 
 	hasUpdates := false
-	if in.AutoRevert != "" {
-		out.Location.AutoRevert = in.AutoRevert
+	if in.AutoRevert != nil {
+		out.Location.AutoRevert = strconv.FormatBool(*in.AutoRevert)
 		hasUpdates = true
 	}
 	if in.ServicePolicy != "" {

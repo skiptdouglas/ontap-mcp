@@ -13,18 +13,24 @@ import (
 
 func (c *Client) CreateNVMeService(ctx context.Context, nvmeService ontap.NVMeService) error {
 	var (
+		buf        bytes.Buffer
 		statusCode int
 	)
 	responseHeaders := http.Header{}
 
 	builder := c.baseRequestBuilder(`/api/protocols/nvme/services`, &statusCode, responseHeaders).
-		BodyJSON(nvmeService)
+		BodyJSON(nvmeService).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) UpdateNVMeService(ctx context.Context, svmName string, nvmeService ontap.NVMeService) error {
@@ -54,6 +60,8 @@ func (c *Client) UpdateNVMeService(ctx context.Context, svmName string, nvmeServ
 	if nvmeSr.NumRecords != 1 {
 		return fmt.Errorf("failed to get nvme service on svm=%s because there are %d matching records", svmName, nvmeSr.NumRecords)
 	}
+
+	recordUUID(ctx, nvmeSr.Records[0].Svm.UUID)
 
 	builder = c.baseRequestBuilder(`/api/protocols/nvme/services/`+nvmeSr.Records[0].Svm.UUID, &statusCode, responseHeaders).
 		BodyJSON(nvmeService).
@@ -94,6 +102,8 @@ func (c *Client) DeleteNVMeService(ctx context.Context, svmName string) error {
 		return fmt.Errorf("failed to get nvme service on svm=%s because there are %d matching records", svmName, nvmeSr.NumRecords)
 	}
 
+	recordUUID(ctx, nvmeSr.Records[0].Svm.UUID)
+
 	builder = c.baseRequestBuilder(`/api/protocols/nvme/services/`+nvmeSr.Records[0].Svm.UUID, &statusCode, responseHeaders).
 		Delete()
 
@@ -106,18 +116,24 @@ func (c *Client) DeleteNVMeService(ctx context.Context, svmName string) error {
 
 func (c *Client) CreateNVMeSubsystem(ctx context.Context, nvmeSubsystem ontap.NVMeSubsystem) error {
 	var (
+		buf        bytes.Buffer
 		statusCode int
 	)
 	responseHeaders := http.Header{}
 
 	builder := c.baseRequestBuilder(`/api/protocols/nvme/subsystems`, &statusCode, responseHeaders).
-		BodyJSON(nvmeSubsystem)
+		BodyJSON(nvmeSubsystem).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) UpdateNVMeSubsystem(ctx context.Context, svmName string, name string, nvmeSubsystem ontap.NVMeSubsystem) error {
@@ -150,6 +166,8 @@ func (c *Client) UpdateNVMeSubsystem(ctx context.Context, svmName string, name s
 		return fmt.Errorf("failed to update NVMe subsystem %s in svm=%s because there are %d matching records",
 			name, svmName, nvmeSs.NumRecords)
 	}
+
+	recordUUID(ctx, nvmeSs.Records[0].UUID)
 
 	builder = c.baseRequestBuilder(`/api/protocols/nvme/subsystems/`+nvmeSs.Records[0].UUID, &statusCode, responseHeaders).
 		BodyJSON(nvmeSubsystem).
@@ -192,6 +210,8 @@ func (c *Client) DeleteNVMeSubsystem(ctx context.Context, svmName string, name s
 		return fmt.Errorf("failed to delete NVMe subsystem %s in svm=%s because there are %d matching records",
 			name, svmName, nvmeSs.NumRecords)
 	}
+
+	recordUUID(ctx, nvmeSs.Records[0].UUID)
 
 	deleteParams := url.Values{}
 	deleteParams.Set("allow_delete_while_mapped", strconv.FormatBool(allowDeleteWhileMapped))
@@ -238,6 +258,8 @@ func (c *Client) AddNVMeSubsystemHost(ctx context.Context, svmName string, name 
 			name, svmName, nvmeSs.NumRecords)
 	}
 
+	recordUUID(ctx, nvmeSs.Records[0].UUID)
+
 	builder2 := c.baseRequestBuilder(`/api/protocols/nvme/subsystems/`+nvmeSs.Records[0].UUID+`/hosts`, &statusCode, responseHeaders).
 		BodyJSON(nvmeSubsystemHost)
 
@@ -278,6 +300,8 @@ func (c *Client) RemoveNVMeSubsystemHost(ctx context.Context, svmName string, na
 		return fmt.Errorf("failed to get NVMe subsystem %s in svm=%s because there are %d matching records",
 			name, svmName, nvmeSs.NumRecords)
 	}
+
+	recordUUID(ctx, nvmeSs.Records[0].UUID)
 
 	builder2 := c.baseRequestBuilder(`/api/protocols/nvme/subsystems/`+nvmeSs.Records[0].UUID+`/hosts/`+url.PathEscape(nqn), &statusCode, responseHeaders).
 		Delete()
@@ -338,6 +362,8 @@ func (c *Client) UpdateNVMeNamespace(ctx context.Context, svmName string, name s
 			name, svmName, nvmeNs.NumRecords)
 	}
 
+	recordUUID(ctx, nvmeNs.Records[0].UUID)
+
 	builder = c.baseRequestBuilder(`/api/storage/namespaces/`+nvmeNs.Records[0].UUID, &statusCode, responseHeaders).
 		BodyJSON(nvmeNamespace).
 		Patch()
@@ -379,6 +405,8 @@ func (c *Client) DeleteNVMeNamespace(ctx context.Context, svmName string, name s
 		return fmt.Errorf("failed to delete NVMe namespace %s in svm=%s because there are %d matching records",
 			name, svmName, nvmeNs.NumRecords)
 	}
+
+	recordUUID(ctx, nvmeNs.Records[0].UUID)
 
 	deleteParams := url.Values{}
 	deleteParams.Set("allow_delete_while_mapped", strconv.FormatBool(allowDeleteWhileMapped))

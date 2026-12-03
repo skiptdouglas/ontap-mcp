@@ -4,116 +4,123 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateQtree(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.QtreeCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateQtree(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.QtreeCreate) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	qtreeCreate, err := newCreateQtree(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateQtree(ctx, qtreeCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Qtree created successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Qtree created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "qtree",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Volume:       parameters.Volume,
+		Name:         parameters.Name,
+	})
 }
 
-func (a *App) UpdateQtree(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Qtree) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateQtree(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Qtree) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	qtreeUpdate, err := newUpdateQtree(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateQtree(ctx, parameters.SVM, parameters.Volume, parameters.Name, qtreeUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Qtree updated successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Qtree updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "qtree",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Volume:       parameters.Volume,
+		Name:         parameters.Name,
+		NewName:      parameters.NewName,
+	})
 }
 
-func (a *App) DeleteQtree(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Qtree) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteQtree(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.Qtree) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	qtreeDelete, err := newDeleteQtree(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteQtree(ctx, qtreeDelete)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	responseText := "Qtree deleted successfully"
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: responseText},
-		},
-	}, nil, nil
+	return writeSuccess("Qtree deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "qtree",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Volume:       parameters.Volume,
+		Name:         parameters.Name,
+	})
 }
 
-func (a *App) ModifyQtree(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.QtreeModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyQtree(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.QtreeModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := validateQtree(parameters.SVM, parameters.Volume, parameters.Name); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		qtreeUpdate, err := newUpdateQtree(tool.Qtree{
@@ -123,15 +130,23 @@ func (a *App) ModifyQtree(ctx context.Context, _ *mcp.CallToolRequest, parameter
 			NewName: parameters.QtreeUpdate.NewName,
 		})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateQtree(ctx, parameters.SVM, parameters.Volume, parameters.Name, qtreeUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Qtree updated successfully"}}}, nil, nil
+		return writeSuccess("Qtree updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "qtree",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Volume:       parameters.Volume,
+			Name:         parameters.Name,
+			NewName:      parameters.QtreeUpdate.NewName,
+		})
 	case "delete":
 		qtreeDelete, err := newDeleteQtree(tool.Qtree{
 			SVM:    parameters.SVM,
@@ -139,17 +154,24 @@ func (a *App) ModifyQtree(ctx context.Context, _ *mcp.CallToolRequest, parameter
 			Name:   parameters.Name,
 		})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.DeleteQtree(ctx, qtreeDelete)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Qtree deleted successfully"}}}, nil, nil
+		return writeSuccess("Qtree deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "qtree",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Volume:       parameters.Volume,
+			Name:         parameters.Name,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 

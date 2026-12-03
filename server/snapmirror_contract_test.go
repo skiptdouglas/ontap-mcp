@@ -180,14 +180,14 @@ func TestSnapMirrorContract(t *testing.T) {
 			name:     "modify rejects unknown operation",
 			tool:     "modify_snapmirror",
 			args:     modify("create", nil),
-			wantText: `unsupported operation "create"; supported values: update, delete`,
+			wantText: `enum: create does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 		{
 			name:     "modify rejects unknown snapmirror_operation",
 			tool:     "modify_snapmirror",
 			args:     modify("update", map[string]any{"snapmirror_operation": "abort", "policy_name": "MirrorAndVault"}),
-			wantText: `unsupported snapmirror_operation "abort"; supported values: initialize, break, resync, pause, quiesce, resume`,
+			wantText: `enum: abort does not equal any of: [initialize break resync pause quiesce resume]`,
 			wantErr:  true,
 		},
 

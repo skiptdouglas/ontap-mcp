@@ -96,10 +96,9 @@ func TestIscsiContract(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			// enabled is sent as the string the caller passed, not a JSON boolean.
 			name: "disable iSCSI service admin state",
 			tool: "modify_iscsi_service",
-			args: modifyService("update", map[string]any{"enabled": "false"}),
+			args: modifyService("update", map[string]any{"enabled": false}),
 			ontap: []exchange{
 				iscsiServiceLookup("svm-uuid"),
 				{method: http.MethodPatch, path: "/api/protocols/san/iscsi/services/svm-uuid", body: `{"enabled":"false"}`},
@@ -109,7 +108,7 @@ func TestIscsiContract(t *testing.T) {
 		{
 			name: "update of missing iSCSI service",
 			tool: "modify_iscsi_service",
-			args: modifyService("update", map[string]any{"enabled": "false"}),
+			args: modifyService("update", map[string]any{"enabled": false}),
 			ontap: []exchange{
 				iscsiServiceLookup(""),
 			},
@@ -119,7 +118,7 @@ func TestIscsiContract(t *testing.T) {
 		{
 			name: "update iSCSI service surfaces ONTAP error",
 			tool: "modify_iscsi_service",
-			args: modifyService("update", map[string]any{"enabled": "false"}),
+			args: modifyService("update", map[string]any{"enabled": false}),
 			ontap: []exchange{
 				iscsiServiceLookup("svm-uuid"),
 				{method: http.MethodPatch, path: "/api/protocols/san/iscsi/services/svm-uuid", body: `{"enabled":"false"}`, status: http.StatusBadRequest,
@@ -145,7 +144,7 @@ func TestIscsiContract(t *testing.T) {
 		{
 			name: "update iSCSI service refuses ambiguous match",
 			tool: "modify_iscsi_service",
-			args: modifyService("update", map[string]any{"enabled": "false"}),
+			args: modifyService("update", map[string]any{"enabled": false}),
 			ontap: []exchange{
 				{method: http.MethodGet, path: "/api/protocols/san/iscsi/services?svm.name=marketing",
 					resp: `{"num_records":2,"records":[{"svm":{"name":"marketing","uuid":"a"}},{"svm":{"name":"marketing","uuid":"b"}}]}`},
@@ -156,7 +155,7 @@ func TestIscsiContract(t *testing.T) {
 		{
 			name: "update iSCSI service with empty records is treated as missing",
 			tool: "modify_iscsi_service",
-			args: modifyService("update", map[string]any{"enabled": "false"}),
+			args: modifyService("update", map[string]any{"enabled": false}),
 			ontap: []exchange{
 				{method: http.MethodGet, path: "/api/protocols/san/iscsi/services?svm.name=marketing", resp: `{"num_records":1,"records":[]}`},
 			},
@@ -228,7 +227,7 @@ func TestIscsiContract(t *testing.T) {
 			name:     "modify iSCSI service rejects unknown operation",
 			tool:     "modify_iscsi_service",
 			args:     modifyService("disable", nil),
-			wantText: `unsupported operation "disable"`,
+			wantText: `enum: disable does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 

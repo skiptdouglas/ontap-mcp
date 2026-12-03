@@ -4,156 +4,173 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateNFSService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSService) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateNFSService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nfsService, err := newCreateNFSService(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateNFSService(ctx, nfsService)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "NFS service created successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("NFS service created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "nfs_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+		State:        boolPtrState(nfsService.Enabled),
+	})
 }
 
-func (a *App) UpdateNFSService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSService) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateNFSService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	nfsService, err := newUpdateNFSService(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateNFSService(ctx, parameters.SVM, nfsService)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "NFS service updated successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("NFS service updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "nfs_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) DeleteNFSService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSService) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteNFSService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteNFSService(ctx, parameters.SVM)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "NFS service deleted successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("NFS service deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "nfs_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+	})
 }
 
-func (a *App) ModifyNFSService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSServiceModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyNFSService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.NFSServiceModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		nfsService, err := updateNFSServiceValidation(parameters.NFSServiceUpdate)
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateNFSService(ctx, parameters.SVM, nfsService)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "NFS service updated successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("NFS service updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "nfs_service",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.SVM,
+			State:        boolPtrState(parameters.NFSServiceUpdate.Enabled),
+		})
 	case "delete":
 		err = client.DeleteNFSService(ctx, parameters.SVM)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "NFS service deleted successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("NFS service deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "nfs_service",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.SVM,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
 const nfsServiceUpdateRequired = "at least one updatable field must be provided: enabled, v3_enabled, v40_enabled, v41_enabled, v41_pnfs_enabled, v41_trunking_enabled, rdma_enabled, v42_enabled, or v4_id_domain"
 
 type nfsServiceFields struct {
-	enabled    string
-	v3         string
-	v40        string
-	v41        string
-	pnfs       string
-	trunking   string
-	rdma       string
-	v42        string
+	enabled    *bool
+	v3         *bool
+	v40        *bool
+	v41        *bool
+	pnfs       *bool
+	trunking   *bool
+	rdma       *bool
+	v42        *bool
 	v4IDDomain string
 }
 
@@ -185,78 +202,28 @@ func nfsFieldsFromUpdate(in tool.NFSServiceUpdate) nfsServiceFields {
 	}
 }
 
-// parseOptionalBool parses a true/false tool argument. An empty value is left unset.
-func parseOptionalBool(name, value string) (*bool, error) {
-	if value == "" {
-		return nil, nil
-	}
-	b, err := strconv.ParseBool(value)
-	if err != nil {
-		return nil, fmt.Errorf("invalid value for %s %q (must be true/false): %w", name, value, err)
-	}
-	return &b, nil
-}
-
 func applyNFSServiceFields(out *ontap.NFSService, in nfsServiceFields) (bool, error) {
 	hasUpdate := false
-	take := func(name, value string) (*bool, error) {
-		parsed, err := parseOptionalBool(name, value)
-		if err != nil {
-			return nil, err
+	take := func(value *bool) *bool {
+		if value == nil {
+			return nil
 		}
-		if parsed != nil {
-			hasUpdate = true
-		}
-		return parsed, nil
+		v := *value
+		hasUpdate = true
+		return &v
 	}
 
-	enabled, err := take("enabled", in.enabled)
-	if err != nil {
-		return false, err
-	}
-	out.Enabled = enabled
-
-	v3, err := take("v3_enabled", in.v3)
-	if err != nil {
-		return false, err
-	}
-	out.Protocol.V3Enabled = v3
-
-	v40, err := take("v40_enabled", in.v40)
-	if err != nil {
-		return false, err
-	}
-	out.Protocol.V40Enabled = v40
-
-	v41, err := take("v41_enabled", in.v41)
-	if err != nil {
-		return false, err
-	}
+	out.Enabled = take(in.enabled)
+	out.Protocol.V3Enabled = take(in.v3)
+	out.Protocol.V40Enabled = take(in.v40)
+	v41 := take(in.v41)
 	out.Protocol.V41Enabled = v41
-
-	pnfs, err := take("v41_pnfs_enabled", in.pnfs)
-	if err != nil {
-		return false, err
-	}
+	pnfs := take(in.pnfs)
 	out.Protocol.V41Features.PNFSEnabled = pnfs
-
-	trunking, err := take("v41_trunking_enabled", in.trunking)
-	if err != nil {
-		return false, err
-	}
+	trunking := take(in.trunking)
 	out.Protocol.V41Features.TrunkingEnabled = trunking
-
-	rdma, err := take("rdma_enabled", in.rdma)
-	if err != nil {
-		return false, err
-	}
-	out.Transport.RDMAEnabled = rdma
-
-	v42, err := take("v42_enabled", in.v42)
-	if err != nil {
-		return false, err
-	}
-	out.Protocol.V42Enabled = v42
+	out.Transport.RDMAEnabled = take(in.rdma)
+	out.Protocol.V42Enabled = take(in.v42)
 
 	if d := strings.TrimSpace(in.v4IDDomain); d != "" {
 		out.Protocol.V4IDDomain = d

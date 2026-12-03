@@ -7,62 +7,71 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateLunMap(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.LunMap) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateLunMap(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.LunMap) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	lunMapCreate, err := newCreateLunMap(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateLunMap(ctx, lunMapCreate)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "lun map created successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("lun map created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "lun_map",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		LUNName:      parameters.LunName,
+		IGroupName:   parameters.IGroupName,
+	})
 }
 
-func (a *App) DeleteLunMap(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.LunMap) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteLunMap(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.LunMap) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := validateDeleteLunMap(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteLunMap(ctx, parameters.SVM, parameters.LunName, parameters.IGroupName)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "lun map deleted successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("lun map deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "lun_map",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		LUNName:      parameters.LunName,
+		IGroupName:   parameters.IGroupName,
+	})
 }
 
 func newCreateLunMap(in tool.LunMap) (ontap.LunMap, error) {

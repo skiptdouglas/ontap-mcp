@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 
@@ -8,17 +9,25 @@ import (
 )
 
 func (c *Client) CreateNFSService(ctx context.Context, nfsService ontap.NFSService) error {
-	var statusCode int
+	var (
+		buf        bytes.Buffer
+		statusCode int
+	)
 	responseHeaders := http.Header{}
 
 	builder := c.baseRequestBuilder(`/api/protocols/nfs/services`, &statusCode, responseHeaders).
-		BodyJSON(nfsService)
+		BodyJSON(nfsService).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) UpdateNFSService(ctx context.Context, svmName string, nfsService ontap.NFSService) error {
@@ -29,6 +38,7 @@ func (c *Client) UpdateNFSService(ctx context.Context, svmName string, nfsServic
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, svmUUID)
 
 	builder := c.baseRequestBuilder(`/api/protocols/nfs/services/`+svmUUID, &statusCode, responseHeaders).
 		BodyJSON(nfsService).
@@ -49,6 +59,7 @@ func (c *Client) DeleteNFSService(ctx context.Context, svmName string) error {
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, svmUUID)
 
 	builder := c.baseRequestBuilder(`/api/protocols/nfs/services/`+svmUUID, &statusCode, responseHeaders).
 		Delete()

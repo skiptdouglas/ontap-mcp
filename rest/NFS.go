@@ -26,7 +26,11 @@ func (c *Client) CreateNFSExportPolicy(ctx context.Context, exportPolicy ontap.E
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 // getNFSExportPolicyID returns the id of the export policy named exportPolicyName on svmName.

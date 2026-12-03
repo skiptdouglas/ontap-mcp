@@ -87,6 +87,7 @@ func (c *Client) UpdateSnapMirror(ctx context.Context, uuid string, rel ontap.Sn
 		buf        bytes.Buffer
 		statusCode int
 	)
+	recordUUID(ctx, uuid)
 
 	builder := c.baseRequestBuilder(`/api/snapmirror/relationships/`+uuid, &statusCode, nil).
 		Patch().
@@ -110,6 +111,7 @@ func (c *Client) DeleteSnapMirror(ctx context.Context, destPath string) error {
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, uuid)
 
 	builder := c.baseRequestBuilder(`/api/snapmirror/relationships/`+uuid, &statusCode, nil).
 		Delete().
@@ -124,6 +126,7 @@ func (c *Client) DeleteSnapMirror(ctx context.Context, destPath string) error {
 
 func (c *Client) UpdateSnapMirrorTransfer(ctx context.Context, destPath string) error {
 	var (
+		buf        bytes.Buffer
 		statusCode int
 	)
 
@@ -131,15 +134,21 @@ func (c *Client) UpdateSnapMirrorTransfer(ctx context.Context, destPath string) 
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, uuid)
 
 	builder := c.baseRequestBuilder(`/api/snapmirror/relationships/`+uuid+`/transfers`, &statusCode, nil).
-		BodyJSON(struct{}{})
+		BodyJSON(struct{}{}).
+		ToBytesBuffer(&buf)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
 		return err
 	}
 
-	return c.checkStatus(statusCode)
+	if err := c.checkStatus(statusCode); err != nil {
+		return err
+	}
+	recordResponseBody(ctx, buf.Bytes())
+	return nil
 }
 
 func (c *Client) AbortSnapMirrorTransfer(ctx context.Context, destPath string, rel ontap.SnapMirrorTransfer) error {
@@ -149,6 +158,7 @@ func (c *Client) AbortSnapMirrorTransfer(ctx context.Context, destPath string, r
 	if err != nil {
 		return err
 	}
+	recordUUID(ctx, uuid)
 
 	transferUUIDs, err := c.getSnapMirrorTransferUUID(ctx, uuid)
 	if err != nil {

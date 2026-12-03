@@ -71,14 +71,13 @@ func TestFCPContract(t *testing.T) {
 			name:     "create FC interface without data protocol is rejected without calling ONTAP",
 			tool:     "create_fc_interface",
 			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "marketing", "name": "fc1", "data_protocol": "", "location.home_port.node.name": "umeng-aff300-01", "location.home_port.name": "0e"},
-			wantText: "data protocol is required",
+			wantText: "enum:  does not equal any of: [fcp fc_nvme]",
 			wantErr:  true,
 		},
 		{
-			// enabled is sent as the string the caller passed, not a JSON boolean.
 			name: "disable FC interface",
 			tool: "modify_fc_interface",
-			args: modifyArgs("update", map[string]any{"enabled": "false"}),
+			args: modifyArgs("update", map[string]any{"enabled": false}),
 			ontap: []exchange{
 				fcpInterfaceLookup("fc-uuid"),
 				{method: http.MethodPatch, path: "/api/network/fc/interfaces/fc-uuid", body: `{"enabled":"false"}`},
@@ -98,7 +97,7 @@ func TestFCPContract(t *testing.T) {
 		{
 			name: "update of missing FC interface",
 			tool: "modify_fc_interface",
-			args: modifyArgs("update", map[string]any{"enabled": "false"}),
+			args: modifyArgs("update", map[string]any{"enabled": false}),
 			ontap: []exchange{
 				fcpInterfaceLookup(""),
 			},
@@ -108,7 +107,7 @@ func TestFCPContract(t *testing.T) {
 		{
 			name: "update FC interface surfaces ONTAP error",
 			tool: "modify_fc_interface",
-			args: modifyArgs("update", map[string]any{"enabled": "false"}),
+			args: modifyArgs("update", map[string]any{"enabled": false}),
 			ontap: []exchange{
 				fcpInterfaceLookup("fc-uuid"),
 				{method: http.MethodPatch, path: "/api/network/fc/interfaces/fc-uuid", body: `{"enabled":"false"}`, status: http.StatusBadRequest,
@@ -185,7 +184,7 @@ func TestFCPContract(t *testing.T) {
 			name:     "modify FC interface rejects unknown operation",
 			tool:     "modify_fc_interface",
 			args:     modifyArgs("disable", nil),
-			wantText: `unsupported operation "disable"`,
+			wantText: `enum: disable does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 	}

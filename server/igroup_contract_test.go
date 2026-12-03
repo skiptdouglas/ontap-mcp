@@ -48,9 +48,9 @@ func TestIGroupLUNMapContract(t *testing.T) {
 			wantText: "igroup created successfully",
 		},
 		{
-			name: "create igroup normalizes protocol and trims initiators",
+			name: "create igroup with fcp protocol and trims initiators",
 			tool: "create_igroup",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "marketing", "name": "igroupFin", "os_type": "vmware", "protocol": " FCP ",
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "marketing", "name": "igroupFin", "os_type": "vmware", "protocol": "fcp",
 				"comment": "esx hosts", "initiators": []any{" 20:00:00:25:b5:00:00:01 ", "20:00:00:25:b5:00:00:02"}},
 			ontap: []exchange{
 				{method: http.MethodPost, path: "/api/protocols/san/igroups", status: http.StatusCreated,
@@ -88,7 +88,7 @@ func TestIGroupLUNMapContract(t *testing.T) {
 			name:     "create igroup with unsupported protocol is rejected without calling ONTAP",
 			tool:     "create_igroup",
 			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "marketing", "name": "igroupFin", "os_type": "linux", "protocol": "nvme"},
-			wantText: `unsupported igroup protocol "nvme"`,
+			wantText: `enum: nvme does not equal any of: [fcp iscsi mixed]`,
 			wantErr:  true,
 		},
 		{
@@ -271,7 +271,7 @@ func TestIGroupLUNMapContract(t *testing.T) {
 			name:     "modify igroup rejects unknown operation",
 			tool:     "modify_igroup",
 			args:     map[string]any{"cluster_name": contractCluster, "operation": "rename", "svm_name": "marketing", "name": "igroupFin"},
-			wantText: `unsupported operation "rename"`,
+			wantText: `enum: rename does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 

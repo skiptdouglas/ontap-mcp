@@ -56,6 +56,8 @@ func (c *Client) UpdateLUN(ctx context.Context, svmName, lunPath string, lun ont
 		return fmt.Errorf("failed to get lun=%s on svm=%s because there are %d matching records", lunPath, svmName, lunData.NumRecords)
 	}
 
+	recordUUID(ctx, lunData.Records[0].UUID)
+
 	builder2 := c.baseRequestBuilder(`/api/storage/luns/`+lunData.Records[0].UUID, &statusCode, responseHeaders).
 		Patch().
 		BodyJSON(lun)
@@ -93,6 +95,8 @@ func (c *Client) DeleteLUN(ctx context.Context, svmName, lunPath string, allowDe
 	if lunData.NumRecords != 1 {
 		return fmt.Errorf("failed to get lun=%s on svm=%s because there are %d matching records", lunPath, svmName, lunData.NumRecords)
 	}
+
+	recordUUID(ctx, lunData.Records[0].UUID)
 
 	deleteParams := url.Values{}
 	deleteParams.Set("allow_delete_while_mapped", strconv.FormatBool(allowDeleteWhileMapped))

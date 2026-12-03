@@ -4,132 +4,156 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/netapp/ontap-mcp/ontap"
+	"github.com/netapp/ontap-mcp/rest"
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateFCPService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCPService) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateFCPService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCPService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	fcpServiceCreate, err := newCreateFCPService(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateFCPService(ctx, fcpServiceCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "FCP service created successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("FCP service created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "fcp_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) UpdateFCPService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCPService) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateFCPService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCPService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	fcpServiceUpdate, err := newUpdateFCPService(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateFCPService(ctx, parameters.SVM, fcpServiceUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "FCP service updated successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("FCP service updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "fcp_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) DeleteFCPService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCPService) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteFCPService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCPService) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := newDeleteFCPService(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteFCPService(ctx, parameters.SVM)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "FCP service deleted successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("FCP service deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "fcp_service",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.SVM,
+	})
 }
 
-func (a *App) ModifyFCPService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCPServiceModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyFCPService(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCPServiceModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		fcpServiceUpdate, err := newUpdateFCPService(tool.FCPService{SVM: parameters.SVM, Enabled: parameters.FCPServiceUpdate.Enabled})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateFCPService(ctx, parameters.SVM, fcpServiceUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "FCP service updated successfully"}}}, nil, nil
+		return writeSuccess("FCP service updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "fcp_service",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.SVM,
+			State:        boolPtrState(parameters.FCPServiceUpdate.Enabled),
+		})
 	case "delete":
 		err = client.DeleteFCPService(ctx, parameters.SVM)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "FCP service deleted successfully"}}}, nil, nil
+		return writeSuccess("FCP service deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "fcp_service",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.SVM,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
@@ -140,8 +164,8 @@ func newCreateFCPService(in tool.FCPService) (ontap.FCPService, error) {
 	}
 
 	out.SVM = ontap.NameAndUUID{Name: in.SVM}
-	if in.Enabled != "" {
-		out.Enabled = in.Enabled
+	if in.Enabled != nil {
+		out.Enabled = strconv.FormatBool(*in.Enabled)
 	}
 	return out, nil
 }
@@ -151,10 +175,10 @@ func newUpdateFCPService(in tool.FCPService) (ontap.FCPService, error) {
 	if in.SVM == "" {
 		return out, errors.New("SVM name is required")
 	}
-	out.Enabled = in.Enabled
-	if out.Enabled == "" {
+	if in.Enabled == nil {
 		return out, errors.New("at least one field must be provided for update (e.g. enabled)")
 	}
+	out.Enabled = strconv.FormatBool(*in.Enabled)
 	return out, nil
 }
 
@@ -165,107 +189,116 @@ func newDeleteFCPService(in tool.FCPService) error {
 	return nil
 }
 
-func (a *App) CreateFCInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCInterfaceCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateFCInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCInterfaceCreate) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	fcInterfaceCreate, err := newCreateFCInterface(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateFCInterface(ctx, fcInterfaceCreate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "FC interface created successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("FC interface created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "fc_interface",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) UpdateFCInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCInterface) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateFCInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCInterface) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	fcInterfaceUpdate, err := newUpdateFCInterface(parameters)
 	if err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateFCInterface(ctx, parameters.SVM, parameters.Name, fcInterfaceUpdate)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "FC interface updated successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("FC interface updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "fc_interface",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+		State:        boolPtrState(parameters.Enabled),
+	})
 }
 
-func (a *App) DeleteFCInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCInterface) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteFCInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCInterface) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if err := newDeleteFCInterface(parameters); err != nil {
-		return nil, nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteFCInterface(ctx, parameters.SVM, parameters.Name)
-
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "FC interface deleted successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("FC interface deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "fc_interface",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.SVM,
+		Name:         parameters.Name,
+	})
 }
 
-func (a *App) ModifyFCInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCInterfaceModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifyFCInterface(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.FCInterfaceModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.SVM == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 	if parameters.Name == "" {
-		return nil, nil, errors.New("FC interface name is required")
+		return writeError(errors.New("FC interface name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		fcInterfaceUpdate, err := newUpdateFCInterface(tool.FCInterface{
@@ -276,24 +309,37 @@ func (a *App) ModifyFCInterface(ctx context.Context, _ *mcp.CallToolRequest, par
 			HomePortName: parameters.FCInterfaceUpdate.HomePortName,
 		})
 		if err != nil {
-			return nil, nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateFCInterface(ctx, parameters.SVM, parameters.Name, fcInterfaceUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "FC interface updated successfully"}}}, nil, nil
+		return writeSuccess("FC interface updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "fc_interface",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.Name,
+			State:        boolPtrState(parameters.FCInterfaceUpdate.Enabled),
+		})
 	case "delete":
 		err = client.DeleteFCInterface(ctx, parameters.SVM, parameters.Name)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "FC interface deleted successfully"}}}, nil, nil
+		return writeSuccess("FC interface deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "fc_interface",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.SVM,
+			Name:         parameters.Name,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
@@ -324,8 +370,8 @@ func newCreateFCInterface(in tool.FCInterfaceCreate) (ontap.FCInterface, error) 
 			Node: ontap.NameAndUUID{Name: in.HomeNodeName},
 		},
 	}
-	if in.Enabled != "" {
-		out.Enabled = in.Enabled
+	if in.Enabled != nil {
+		out.Enabled = strconv.FormatBool(*in.Enabled)
 	}
 	return out, nil
 }
@@ -340,8 +386,8 @@ func newUpdateFCInterface(in tool.FCInterface) (ontap.FCInterface, error) {
 	}
 
 	hasUpdates := false
-	if in.Enabled != "" {
-		out.Enabled = in.Enabled
+	if in.Enabled != nil {
+		out.Enabled = strconv.FormatBool(*in.Enabled)
 		hasUpdates = true
 	}
 	if (in.HomeNodeName == "" && in.HomePortName != "") || (in.HomeNodeName != "" && in.HomePortName == "") {

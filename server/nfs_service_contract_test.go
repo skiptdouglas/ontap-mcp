@@ -38,7 +38,7 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name: "create with NFSv3 enabled and NFSv4.0 disabled",
 			tool: "create_nfs_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v3_enabled": "true", "v40_enabled": "false"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v3_enabled": true, "v40_enabled": false},
 			ontap: []exchange{
 				{method: http.MethodPost, path: servicesPath, status: http.StatusCreated,
 					body: `{"svm":{"name":"nfsSvc"},"enabled":true,"protocol":{"v3_enabled":true,"v40_enabled":false}}`},
@@ -57,7 +57,7 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name: "create disabled with NFSv4.1",
 			tool: "create_nfs_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "enabled": "false", "v41_enabled": "true"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "enabled": false, "v41_enabled": true},
 			ontap: []exchange{
 				{method: http.MethodPost, path: servicesPath, status: http.StatusCreated,
 					body: `{"svm":{"name":"nfsSvc"},"enabled":false,"protocol":{"v41_enabled":true}}`},
@@ -67,7 +67,7 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name: "create with NFSv4.1 and pNFS",
 			tool: "create_nfs_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": "true", "v41_pnfs_enabled": "true"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": true, "v41_pnfs_enabled": true},
 			ontap: []exchange{
 				{method: http.MethodPost, path: servicesPath, status: http.StatusCreated,
 					body: `{"svm":{"name":"nfsSvc"},"enabled":true,"protocol":{"v41_enabled":true,"v41_features":{"pnfs_enabled":true}}}`},
@@ -77,7 +77,7 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name: "create pNFS without v4.1 does not enable v4.1",
 			tool: "create_nfs_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_pnfs_enabled": "true"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_pnfs_enabled": true},
 			ontap: []exchange{
 				{method: http.MethodPost, path: servicesPath, status: http.StatusCreated,
 					body: `{"svm":{"name":"nfsSvc"},"enabled":true,"protocol":{"v41_features":{"pnfs_enabled":true}}}`},
@@ -87,7 +87,7 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name: "create with trunking and v4.1",
 			tool: "create_nfs_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": "true", "v41_trunking_enabled": "true"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": true, "v41_trunking_enabled": true},
 			ontap: []exchange{
 				{method: http.MethodPost, path: servicesPath, status: http.StatusCreated,
 					body: `{"svm":{"name":"nfsSvc"},"enabled":true,"protocol":{"v41_enabled":true,"v41_features":{"trunking_enabled":true}}}`},
@@ -97,7 +97,7 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name: "create sends rdma only when set",
 			tool: "create_nfs_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "rdma_enabled": "false"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "rdma_enabled": false},
 			ontap: []exchange{
 				{method: http.MethodPost, path: servicesPath, status: http.StatusCreated,
 					body: `{"svm":{"name":"nfsSvc"},"enabled":true,"transport":{"rdma_enabled":false}}`},
@@ -107,7 +107,7 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name: "create with NFSv4.2 disabled",
 			tool: "create_nfs_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v42_enabled": "false"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v42_enabled": false},
 			ontap: []exchange{
 				{method: http.MethodPost, path: servicesPath, status: http.StatusCreated,
 					body: `{"svm":{"name":"nfsSvc"},"enabled":true,"protocol":{"v42_enabled":false}}`},
@@ -117,7 +117,7 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name: "create with NFSv4.2 enabled",
 			tool: "create_nfs_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v42_enabled": "true"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v42_enabled": true},
 			ontap: []exchange{
 				{method: http.MethodPost, path: servicesPath, status: http.StatusCreated,
 					body: `{"svm":{"name":"nfsSvc"},"enabled":true,"protocol":{"v42_enabled":true}}`},
@@ -157,21 +157,21 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name:     "create rejects pNFS when v4.1 is false",
 			tool:     "create_nfs_service",
-			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": "false", "v41_pnfs_enabled": "true"},
+			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": false, "v41_pnfs_enabled": true},
 			wantText: "v41_pnfs_enabled cannot be true when v41_enabled is false",
 			wantErr:  true,
 		},
 		{
 			name:     "create rejects trunking when v4.1 is false",
 			tool:     "create_nfs_service",
-			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": "false", "v41_trunking_enabled": "true"},
+			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": false, "v41_trunking_enabled": true},
 			wantText: "v41_trunking_enabled cannot be true when v41_enabled is false",
 			wantErr:  true,
 		},
 		{
 			name: "create allows pNFS off while v4.1 is off",
 			tool: "create_nfs_service",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": "false", "v41_pnfs_enabled": "false"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": false, "v41_pnfs_enabled": false},
 			ontap: []exchange{
 				{method: http.MethodPost, path: servicesPath, status: http.StatusCreated,
 					body: `{"svm":{"name":"nfsSvc"},"enabled":true,"protocol":{"v41_enabled":false,"v41_features":{"pnfs_enabled":false}}}`},
@@ -182,14 +182,14 @@ func TestNFSServiceContract(t *testing.T) {
 			name:     "create rejects invalid v4.2 boolean",
 			tool:     "create_nfs_service",
 			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v42_enabled": "maybe"},
-			wantText: `invalid value for v42_enabled "maybe" (must be true/false)`,
+			wantText: `want one of "null, boolean"`,
 			wantErr:  true,
 		},
 		{
 			name:     "create with invalid boolean is rejected without calling ONTAP",
 			tool:     "create_nfs_service",
 			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v40_enabled": "maybe"},
-			wantText: `invalid value for v40_enabled "maybe" (must be true/false)`,
+			wantText: `want one of "null, boolean"`,
 			wantErr:  true,
 		},
 		{
@@ -216,7 +216,7 @@ func TestNFSServiceContract(t *testing.T) {
 			name: "update enables NFSv4.0 by SVM UUID",
 			tool: "modify_nfs_service",
 			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc",
-				"nfs_service_update": map[string]any{"v40_enabled": "true"}},
+				"nfs_service_update": map[string]any{"v40_enabled": true}},
 			ontap: []exchange{
 				nfsServiceLookupSVM("nfsSvc", "svm-uuid"),
 				{method: http.MethodPatch, path: servicePath, body: `{"protocol":{"v40_enabled":true}}`},
@@ -227,7 +227,7 @@ func TestNFSServiceContract(t *testing.T) {
 			name: "update with only pNFS",
 			tool: "modify_nfs_service",
 			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc",
-				"nfs_service_update": map[string]any{"v41_pnfs_enabled": "true"}},
+				"nfs_service_update": map[string]any{"v41_pnfs_enabled": true}},
 			ontap: []exchange{
 				nfsServiceLookupSVM("nfsSvc", "svm-uuid"),
 				{method: http.MethodPatch, path: servicePath, body: `{"protocol":{"v41_features":{"pnfs_enabled":true}}}`},
@@ -238,7 +238,7 @@ func TestNFSServiceContract(t *testing.T) {
 			name: "update with trunking and v4.1",
 			tool: "modify_nfs_service",
 			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc",
-				"nfs_service_update": map[string]any{"v41_enabled": "true", "v41_trunking_enabled": "true"}},
+				"nfs_service_update": map[string]any{"v41_enabled": true, "v41_trunking_enabled": true}},
 			ontap: []exchange{
 				nfsServiceLookupSVM("nfsSvc", "svm-uuid"),
 				{method: http.MethodPatch, path: servicePath, body: `{"protocol":{"v41_enabled":true,"v41_features":{"trunking_enabled":true}}}`},
@@ -249,7 +249,7 @@ func TestNFSServiceContract(t *testing.T) {
 			name: "update sends rdma only when set",
 			tool: "modify_nfs_service",
 			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc",
-				"nfs_service_update": map[string]any{"rdma_enabled": "true"}},
+				"nfs_service_update": map[string]any{"rdma_enabled": true}},
 			ontap: []exchange{
 				nfsServiceLookupSVM("nfsSvc", "svm-uuid"),
 				{method: http.MethodPatch, path: servicePath, body: `{"transport":{"rdma_enabled":true}}`},
@@ -260,7 +260,7 @@ func TestNFSServiceContract(t *testing.T) {
 			name: "update disables NFSv4.2",
 			tool: "modify_nfs_service",
 			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc",
-				"nfs_service_update": map[string]any{"v42_enabled": "false"}},
+				"nfs_service_update": map[string]any{"v42_enabled": false}},
 			ontap: []exchange{
 				nfsServiceLookupSVM("nfsSvc", "svm-uuid"),
 				{method: http.MethodPatch, path: servicePath, body: `{"protocol":{"v42_enabled":false}}`},
@@ -292,14 +292,14 @@ func TestNFSServiceContract(t *testing.T) {
 		{
 			name:     "update rejects pNFS when v4.1 is false",
 			tool:     "modify_nfs_service",
-			args:     map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc", "nfs_service_update": map[string]any{"v41_enabled": "false", "v41_pnfs_enabled": "true"}},
+			args:     map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc", "nfs_service_update": map[string]any{"v41_enabled": false, "v41_pnfs_enabled": true}},
 			wantText: "v41_pnfs_enabled cannot be true when v41_enabled is false",
 			wantErr:  true,
 		},
 		{
 			name:     "update rejects trunking when v4.1 is false",
 			tool:     "modify_nfs_service",
-			args:     map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc", "nfs_service_update": map[string]any{"v41_enabled": "false", "v41_trunking_enabled": "true"}},
+			args:     map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc", "nfs_service_update": map[string]any{"v41_enabled": false, "v41_trunking_enabled": true}},
 			wantText: "v41_trunking_enabled cannot be true when v41_enabled is false",
 			wantErr:  true,
 		},
@@ -321,14 +321,14 @@ func TestNFSServiceContract(t *testing.T) {
 			name:     "update rejects invalid rdma boolean",
 			tool:     "modify_nfs_service",
 			args:     map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc", "nfs_service_update": map[string]any{"rdma_enabled": "maybe"}},
-			wantText: `invalid value for rdma_enabled "maybe" (must be true/false)`,
+			wantText: `want one of "null, boolean"`,
 			wantErr:  true,
 		},
 		{
 			name: "update disables the service",
 			tool: "modify_nfs_service",
 			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc",
-				"nfs_service_update": map[string]any{"enabled": "false", "v3_enabled": "false"}},
+				"nfs_service_update": map[string]any{"enabled": false, "v3_enabled": false}},
 			ontap: []exchange{
 				nfsServiceLookupSVM("nfsSvc", "svm-uuid"),
 				{method: http.MethodPatch, path: servicePath, body: `{"enabled":false,"protocol":{"v3_enabled":false}}`},
@@ -347,14 +347,14 @@ func TestNFSServiceContract(t *testing.T) {
 			tool: "modify_nfs_service",
 			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc",
 				"nfs_service_update": map[string]any{"v41_enabled": "yes please"}},
-			wantText: `invalid value for v41_enabled "yes please"`,
+			wantText: `want one of "null, boolean"`,
 			wantErr:  true,
 		},
 		{
 			name: "update on missing SVM",
 			tool: "modify_nfs_service",
 			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "ghost",
-				"nfs_service_update": map[string]any{"v40_enabled": "true"}},
+				"nfs_service_update": map[string]any{"v40_enabled": true}},
 			ontap:    []exchange{nfsServiceLookupSVM("ghost", "")},
 			wantText: "failed to get details of SVM ghost because it does not exist",
 			wantErr:  true,
@@ -363,7 +363,7 @@ func TestNFSServiceContract(t *testing.T) {
 			name: "update surfaces ONTAP error message",
 			tool: "modify_nfs_service",
 			args: map[string]any{"cluster_name": contractCluster, "operation": "update", "svm_name": "nfsSvc",
-				"nfs_service_update": map[string]any{"v40_enabled": "true"}},
+				"nfs_service_update": map[string]any{"v40_enabled": true}},
 			ontap: []exchange{
 				nfsServiceLookupSVM("nfsSvc", "svm-uuid"),
 				{method: http.MethodPatch, path: servicePath, body: `{"protocol":{"v40_enabled":true}}`, status: http.StatusNotFound,
@@ -413,7 +413,7 @@ func TestNFSServiceContract(t *testing.T) {
 			name:     "modify rejects unknown operation",
 			tool:     "modify_nfs_service",
 			args:     map[string]any{"cluster_name": contractCluster, "operation": "restart", "svm_name": "nfsSvc"},
-			wantText: `unsupported operation "restart"`,
+			wantText: `enum: restart does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 		{
@@ -449,7 +449,7 @@ func TestNFSServiceLegacyUpdateContract(t *testing.T) {
 	}{
 		{
 			name: "update with only pNFS",
-			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_pnfs_enabled": "true"},
+			args: map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_pnfs_enabled": true},
 			ontap: []exchange{
 				nfsServiceLookupSVM("nfsSvc", "svm-uuid"),
 				{method: http.MethodPatch, path: servicePath, body: `{"protocol":{"v41_features":{"pnfs_enabled":true}}}`},
@@ -458,14 +458,14 @@ func TestNFSServiceLegacyUpdateContract(t *testing.T) {
 		},
 		{
 			name:     "rejects trunking when v4.1 is false",
-			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": "false", "v41_trunking_enabled": "true"},
+			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v41_enabled": false, "v41_trunking_enabled": true},
 			wantText: "v41_trunking_enabled cannot be true when v41_enabled is false",
 			wantErr:  true,
 		},
 		{
 			name:     "rejects invalid v4.2 boolean",
 			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "nfsSvc", "v42_enabled": "maybe"},
-			wantText: `invalid value for v42_enabled "maybe" (must be true/false)`,
+			wantText: `want one of "null, boolean"`,
 			wantErr:  true,
 		},
 		{

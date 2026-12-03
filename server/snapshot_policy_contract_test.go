@@ -316,7 +316,7 @@ func TestSnapshotPolicyContract(t *testing.T) {
 			name:     "modify schedule entry rejects unknown operation",
 			tool:     "modify_schedule_in_snapshot_policy",
 			args:     entryArgs("add", nil),
-			wantText: `unsupported operation "add"; supported values: update, remove`,
+			wantText: `enum: add does not equal any of: [update remove]`,
 			wantErr:  true,
 		},
 
@@ -324,7 +324,7 @@ func TestSnapshotPolicyContract(t *testing.T) {
 		{
 			name: "disable policy with comment",
 			tool: "modify_snapshot_policy",
-			args: modifyPolicyArgs("update", map[string]any{"enabled": "false", "comment": "4_hour_policy"}),
+			args: modifyPolicyArgs("update", map[string]any{"enabled": false, "comment": "4_hour_policy"}),
 			ontap: []exchange{
 				lookupPolicy("every4hours", policyUUID),
 				{method: http.MethodPatch, path: policyAt, body: `{"enabled":"false","comment":"4_hour_policy"}`},
@@ -381,7 +381,7 @@ func TestSnapshotPolicyContract(t *testing.T) {
 			name:     "modify policy rejects unknown operation",
 			tool:     "modify_snapshot_policy",
 			args:     modifyPolicyArgs("disable", nil),
-			wantText: `unsupported operation "disable"; supported values: update, delete`,
+			wantText: `enum: disable does not equal any of: [update delete]`,
 			wantErr:  true,
 		},
 		{

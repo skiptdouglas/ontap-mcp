@@ -50,14 +50,15 @@ func TestLUNContract(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
-		mode        string // tool mode; empty means "multiplex"
-		tool        string
-		args        map[string]any
-		clusterInfo exchange
-		ontap       []exchange
-		wantText    string
-		wantErr     bool
+		name            string
+		mode            string // tool mode; empty means "multiplex"
+		tool            string
+		args            map[string]any
+		clusterInfo     exchange
+		skipClusterInfo bool
+		ontap           []exchange
+		wantText        string
+		wantErr         bool
 	}{
 		{
 			name: "create LUN with OS type",
@@ -133,11 +134,12 @@ func TestLUNContract(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			name:     "create without OS type is rejected without calling ONTAP",
-			tool:     "create_lun",
-			args:     map[string]any{"cluster_name": contractCluster, "svm_name": "marketing", "volume_name": "doc", "lun_name": "lundoc", "size": "20MB", "os_type": ""},
-			wantText: "OS type is required",
-			wantErr:  true,
+			name:            "create without OS type is rejected without calling ONTAP",
+			tool:            "create_lun",
+			args:            map[string]any{"cluster_name": contractCluster, "svm_name": "marketing", "volume_name": "doc", "lun_name": "lundoc", "size": "20MB", "os_type": ""},
+			skipClusterInfo: true,
+			wantText:        "enum:  does not equal any of:",
+			wantErr:         true,
 		},
 		{
 			name:     "create with bad size is rejected without calling ONTAP",
@@ -181,7 +183,7 @@ func TestLUNContract(t *testing.T) {
 		{
 			name: "modify disables LUN",
 			tool: "modify_lun",
-			args: modifyArgs("update", map[string]any{"enabled": "false"}),
+			args: modifyArgs("update", map[string]any{"enabled": false}),
 			ontap: []exchange{
 				lunLookup(lunPath, "lun-uuid"),
 				{method: http.MethodPatch, path: "/api/storage/luns/lun-uuid", body: `{"enabled":false}`},
@@ -218,11 +220,12 @@ func TestLUNContract(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			name:     "modify update with bad enabled value is rejected without calling ONTAP",
-			tool:     "modify_lun",
-			args:     modifyArgs("update", map[string]any{"enabled": "off"}),
-			wantText: `invalid enabled value "off"`,
-			wantErr:  true,
+			name:            "modify update with bad enabled value is rejected without calling ONTAP",
+			tool:            "modify_lun",
+			args:            modifyArgs("update", map[string]any{"enabled": "off"}),
+			skipClusterInfo: true,
+			wantText:        `want one of "null, boolean"`,
+			wantErr:         true,
 		},
 		{
 			name: "modify deletes LUN by UUID",
@@ -322,11 +325,12 @@ func TestLUNContract(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			name:     "modify rejects unknown operation",
-			tool:     "modify_lun",
-			args:     modifyArgs("resize", nil),
-			wantText: `unsupported operation "resize"`,
-			wantErr:  true,
+			name:            "modify rejects unknown operation",
+			tool:            "modify_lun",
+			args:            modifyArgs("resize", nil),
+			skipClusterInfo: true,
+			wantText:        `enum: resize does not equal any of: [update delete]`,
+			wantErr:         true,
 		},
 		{
 			name:     "modify without volume is rejected without calling ONTAP",
@@ -351,7 +355,7 @@ func TestLUNContract(t *testing.T) {
 				mode = "multiplex"
 			}
 			script := tt.ontap
-			if cluster, ok := tt.args["cluster_name"].(string); ok && cluster == contractCluster {
+			if cluster, ok := tt.args["cluster_name"].(string); ok && cluster == contractCluster && !tt.skipClusterInfo {
 				clusterInfo := tt.clusterInfo
 				if clusterInfo.method == "" {
 					clusterInfo = lunClusterInfo

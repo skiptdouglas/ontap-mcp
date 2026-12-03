@@ -15,87 +15,98 @@ import (
 	"github.com/netapp/ontap-mcp/tool"
 )
 
-func (a *App) CreateSVM(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVMCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateSVM(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVMCreate) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	svmCreate, err := newCreateSVM(parameters)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.CreateSVM(ctx, svmCreate)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "SVM created successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("SVM created successfully", info, WriteResult{
+		Operation:    "create",
+		ResourceType: "svm",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.Name,
+		Name:         parameters.Name,
+	})
 }
 
-func (a *App) UpdateSVM(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVM) (*mcp.CallToolResult, any, error) {
+func (a *App) UpdateSVM(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVM) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	svmUpdate, err := newUpdateSVM(parameters)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.UpdateSVM(ctx, svmUpdate, parameters.Name)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "SVM updated successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("SVM updated successfully", info, WriteResult{
+		Operation:    "update",
+		ResourceType: "svm",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.Name,
+		Name:         parameters.Name,
+		NewName:      parameters.NewName,
+		State:        parameters.State,
+	})
 }
 
-func (a *App) DeleteSVM(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVM) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteSVM(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVM) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.Name == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	err = client.DeleteSVM(ctx, parameters.Name)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "SVM deleted successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("SVM deleted successfully", info, WriteResult{
+		Operation:    "delete",
+		ResourceType: "svm",
+		Cluster:      parameters.Cluster,
+		SVM:          parameters.Name,
+		Name:         parameters.Name,
+	})
 }
 
 func newCreateSVM(in tool.SVMCreate) (ontap.SVMCreate, error) {
@@ -134,51 +145,58 @@ func newUpdateSVM(in tool.SVM) (ontap.SVM, error) {
 	return out, nil
 }
 
-func (a *App) ModifySVM(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVMModify) (*mcp.CallToolResult, any, error) {
+func (a *App) ModifySVM(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVMModify) (*mcp.CallToolResult, WriteResult, error) {
 	if !a.locks.TryLock(parameters.Cluster) {
-		return errorResult(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster)), nil, nil
+		return writeError(fmt.Errorf("another write operation is in progress on cluster %s, please try again", parameters.Cluster))
 	}
 	defer a.locks.Unlock(parameters.Cluster)
 
 	if parameters.Name == "" {
-		return nil, nil, errors.New("SVM name is required")
+		return writeError(errors.New("SVM name is required"))
 	}
 
 	client, err := a.getClient(parameters.Cluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
 	switch parameters.Operation {
 	case "update":
 		svmUpdate, err := updateSVMValidation(parameters.SVMUpdate)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
 		err = client.UpdateSVM(ctx, svmUpdate, parameters.Name)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "SVM updated successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("SVM updated successfully", info, WriteResult{
+			Operation:    "update",
+			ResourceType: "svm",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.Name,
+			Name:         parameters.Name,
+			NewName:      parameters.SVMUpdate.NewName,
+			State:        parameters.SVMUpdate.State,
+		})
 	case "delete":
 		err = client.DeleteSVM(ctx, parameters.Name)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "SVM deleted successfully"},
-			},
-		}, nil, nil
+		return writeSuccess("SVM deleted successfully", info, WriteResult{
+			Operation:    "delete",
+			ResourceType: "svm",
+			Cluster:      parameters.Cluster,
+			SVM:          parameters.Name,
+			Name:         parameters.Name,
+		})
 	default:
-		return errorResult(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation)), nil, nil
+		return writeError(fmt.Errorf("unsupported operation %q; supported values: update, delete", parameters.Operation))
 	}
 }
 
@@ -264,43 +282,43 @@ func (a *App) lockSVMPeerClusters(sourceCluster, destinationCluster string) (fun
 	}, nil
 }
 
-func (a *App) CreateSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVMPeerCreate) (*mcp.CallToolResult, any, error) {
+func (a *App) CreateSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVMPeerCreate) (*mcp.CallToolResult, WriteResult, error) {
 	parameters.SourceCluster = strings.TrimSpace(parameters.SourceCluster)
 	parameters.SourceSVM = strings.TrimSpace(parameters.SourceSVM)
 	parameters.DestinationCluster = strings.TrimSpace(parameters.DestinationCluster)
 	parameters.DestinationSVM = strings.TrimSpace(parameters.DestinationSVM)
 	filteredApplications, err := validateSVMPeerParams(parameters.SourceCluster, parameters.SourceSVM, parameters.DestinationCluster, parameters.DestinationSVM, parameters.Applications)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
 	unlock, err := a.lockSVMPeerClusters(parameters.SourceCluster, parameters.DestinationCluster)
 	if err != nil {
-		return errorResult(err), nil, nil
+		return writeError(err)
 	}
 	defer unlock()
 
 	sourceClient, err := a.getClient(parameters.SourceCluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 	destinationClient := sourceClient
 	if !strings.EqualFold(parameters.SourceCluster, parameters.DestinationCluster) {
 		destinationClient, err = a.getClient(parameters.DestinationCluster)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 	}
 
 	sourceInfo, err := sourceClient.GetClusterInfo(ctx)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 	destinationInfo := sourceInfo
 	if destinationClient != sourceClient {
 		destinationInfo, err = destinationClient.GetClusterInfo(ctx)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 	}
 
@@ -308,8 +326,10 @@ func (a *App) CreateSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, paramet
 		filteredApplications = []string{"snapmirror"}
 	}
 
+	ctx, info := rest.WithWriteInfo(ctx)
+	var peerUUID string
 	if parameters.AcceptOnly {
-		err = acceptSVMPeer(ctx, destinationClient, parameters.DestinationSVM, parameters.SourceSVM, sourceInfo.Name, false)
+		peerUUID, err = acceptSVMPeer(ctx, destinationClient, parameters.DestinationSVM, parameters.SourceSVM, sourceInfo.Name, false)
 	} else {
 		lookupCluster := destinationInfo.Name
 		payloadCluster := destinationInfo.Name
@@ -319,6 +339,7 @@ func (a *App) CreateSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, paramet
 		peer, findErr := sourceClient.FindSVMPeer(ctx, parameters.SourceSVM, parameters.DestinationSVM, lookupCluster)
 		switch {
 		case findErr == nil:
+			peerUUID = peer.UUID
 			for _, application := range peer.Applications {
 				if !slices.Contains(filteredApplications, application) {
 					filteredApplications = append(filteredApplications, application)
@@ -335,21 +356,36 @@ func (a *App) CreateSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, paramet
 			err = findErr
 		}
 		if err == nil && destinationClient != sourceClient {
-			err = acceptSVMPeer(ctx, destinationClient, parameters.DestinationSVM, parameters.SourceSVM, sourceInfo.Name, true)
+			acceptedUUID, acceptErr := acceptSVMPeer(ctx, destinationClient, parameters.DestinationSVM, parameters.SourceSVM, sourceInfo.Name, true)
+			if peerUUID == "" {
+				peerUUID = acceptedUUID
+			}
+			err = acceptErr
 		}
 	}
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
 	message := "SVM peer created or updated successfully"
+	op := "create"
 	if parameters.AcceptOnly {
 		message = "SVM peer accepted successfully"
+		op = "accept"
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: message}}}, nil, nil
+	return writeSuccess(message, info, WriteResult{
+		Operation:          op,
+		ResourceType:       "svm_peer",
+		UUID:               peerUUID,
+		SourceCluster:      parameters.SourceCluster,
+		SourceSVM:          parameters.SourceSVM,
+		DestinationCluster: parameters.DestinationCluster,
+		DestinationSVM:     parameters.DestinationSVM,
+		State:              "peered",
+	})
 }
 
-func acceptSVMPeer(ctx context.Context, client *rest.Client, localSVM, remoteSVM, remoteCluster string, wait bool) error {
+func acceptSVMPeer(ctx context.Context, client *rest.Client, localSVM, remoteSVM, remoteCluster string, wait bool) (string, error) {
 	peer, err := client.FindSVMPeer(ctx, localSVM, remoteSVM, remoteCluster)
 	// polling until peer state would be pending or peered or deadlined exceed.
 	if wait && (errors.Is(err, rest.ErrSVMPeerNotFound) || (peer.State != "" && peer.State != "pending" && peer.State != "peered")) {
@@ -361,64 +397,64 @@ func acceptSVMPeer(ctx context.Context, client *rest.Client, localSVM, remoteSVM
 			select {
 			case <-waitCtx.Done():
 				if err == nil {
-					return fmt.Errorf("timed out after 30s waiting for SVM peer proposal, found peer state %s", peer.State)
+					return "", fmt.Errorf("timed out after 30s waiting for SVM peer proposal, found peer state %s", peer.State)
 				}
-				return err
+				return "", err
 			case <-ticker.C:
 				peer, err = client.FindSVMPeer(waitCtx, localSVM, remoteSVM, remoteCluster)
 			}
 		}
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	switch peer.State {
 	case "pending":
-		return client.UpdateSVMPeer(ctx, peer.UUID, ontap.SVMPeer{State: "peered"})
+		return peer.UUID, client.UpdateSVMPeer(ctx, peer.UUID, ontap.SVMPeer{State: "peered"})
 	case "peered":
-		return nil
+		return peer.UUID, nil
 	default:
-		return fmt.Errorf("SVM peer is in state %s cannot be accepted", peer.State)
+		return "", fmt.Errorf("SVM peer is in state %s cannot be accepted", peer.State)
 	}
 }
 
-func (a *App) DeleteSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVMPeerDelete) (*mcp.CallToolResult, any, error) {
+func (a *App) DeleteSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, parameters tool.SVMPeerDelete) (*mcp.CallToolResult, WriteResult, error) {
 	parameters.SourceCluster = strings.TrimSpace(parameters.SourceCluster)
 	parameters.SourceSVM = strings.TrimSpace(parameters.SourceSVM)
 	parameters.DestinationCluster = strings.TrimSpace(parameters.DestinationCluster)
 	parameters.DestinationSVM = strings.TrimSpace(parameters.DestinationSVM)
 	if _, err := validateSVMPeerParams(parameters.SourceCluster, parameters.SourceSVM, parameters.DestinationCluster, parameters.DestinationSVM, []string{}); err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 
 	unlock, err := a.lockSVMPeerClusters(parameters.SourceCluster, parameters.DestinationCluster)
 	if err != nil {
-		return errorResult(err), nil, nil
+		return writeError(err)
 	}
 	defer unlock()
 
 	sourceClient, err := a.getClient(parameters.SourceCluster)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 	destinationClient := sourceClient
 	if !strings.EqualFold(parameters.SourceCluster, parameters.DestinationCluster) {
 		destinationClient, err = a.getClient(parameters.DestinationCluster)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 	}
 
 	sourceInfo, err := sourceClient.GetClusterInfo(ctx)
 	if err != nil {
-		return errorResult(err), nil, err
+		return writeError(err)
 	}
 	destinationInfo := sourceInfo
 	if destinationClient != sourceClient {
 		destinationInfo, err = destinationClient.GetClusterInfo(ctx)
 		if err != nil {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
 	}
 
@@ -426,14 +462,16 @@ func (a *App) DeleteSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, paramet
 	if destinationClient == sourceClient {
 		remoteCluster = sourceInfo.Name
 	}
+	ctx, info := rest.WithWriteInfo(ctx)
 	sourcePeer, sourceErr := sourceClient.FindSVMPeer(ctx, parameters.SourceSVM, parameters.DestinationSVM, remoteCluster)
 	if sourceErr != nil && !errors.Is(sourceErr, rest.ErrSVMPeerNotFound) {
-		return errorResult(sourceErr), nil, sourceErr
+		return writeError(sourceErr)
 	}
+	peerUUID := sourcePeer.UUID
 	destinationPeerDeleted := false
 	if destinationClient == sourceClient {
 		if sourceErr != nil {
-			return errorResult(sourceErr), nil, sourceErr
+			return writeError(sourceErr)
 		}
 		err = sourceClient.DeleteSVMPeer(ctx, sourcePeer.UUID)
 	} else {
@@ -450,6 +488,9 @@ func (a *App) DeleteSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, paramet
 			destinationPeer, destinationErr := destinationClient.FindSVMPeer(ctx, parameters.DestinationSVM, parameters.SourceSVM, sourceInfo.Name)
 			if destinationErr == nil {
 				found = true
+				if peerUUID == "" {
+					peerUUID = destinationPeer.UUID
+				}
 				if deleteErr := destinationClient.DeleteSVMPeer(ctx, destinationPeer.UUID); deleteErr != nil {
 					deleteErrors = append(deleteErrors, deleteErr)
 				} else {
@@ -468,18 +509,26 @@ func (a *App) DeleteSVMPeer(ctx context.Context, _ *mcp.CallToolRequest, paramet
 
 	if err != nil {
 		if !destinationPeerDeleted {
-			return errorResult(err), nil, err
+			return writeError(err)
 		}
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{Text: "SVM peer deleted successfully from destination, found error from source " + err.Error()},
-			},
-		}, nil, nil
+		return writeSuccess("SVM peer deleted successfully from destination, found error from source "+err.Error(), info, WriteResult{
+			Operation:          "delete",
+			ResourceType:       "svm_peer",
+			UUID:               peerUUID,
+			SourceCluster:      parameters.SourceCluster,
+			SourceSVM:          parameters.SourceSVM,
+			DestinationCluster: parameters.DestinationCluster,
+			DestinationSVM:     parameters.DestinationSVM,
+		})
 	}
 
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: "SVM peer deleted successfully"},
-		},
-	}, nil, nil
+	return writeSuccess("SVM peer deleted successfully", info, WriteResult{
+		Operation:          "delete",
+		ResourceType:       "svm_peer",
+		UUID:               peerUUID,
+		SourceCluster:      parameters.SourceCluster,
+		SourceSVM:          parameters.SourceSVM,
+		DestinationCluster: parameters.DestinationCluster,
+		DestinationSVM:     parameters.DestinationSVM,
+	})
 }
